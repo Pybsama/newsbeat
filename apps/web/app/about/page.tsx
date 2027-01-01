@@ -15,6 +15,32 @@ export default function About() {
     <main id="main" className="shell method">
       <header className="method-head">
         <h1>How NewsBeat works</h1>
+        <details className="method-index">
+          <summary>Sections</summary>
+          <ol>
+            <li>
+              <a href="#news-feed">News feed</a>
+            </li>
+            <li>
+              <a href="#research-signals">Research signals</a>
+            </li>
+            <li>
+              <a href="#prices">Price comparison</a>
+            </li>
+            <li>
+              <a href="#keys">Terminal keys</a>
+            </li>
+            <li>
+              <a href="#edition">Edition settings</a>
+            </li>
+            <li>
+              <a href="#checks">Evidence checks</a>
+            </li>
+            <li>
+              <a href="#story">Why we built a terminal</a>
+            </li>
+          </ol>
+        </details>
         <div>
           <a href="/">
             Market news <Icon name="arrow" size={14} />
@@ -29,7 +55,7 @@ export default function About() {
       </header>
       <div className="method-grid">
         <div>
-          <section>
+          <section id="news-feed">
             <h2>
               <span aria-hidden>01 /</span> News feed
             </h2>
@@ -77,8 +103,9 @@ export default function About() {
                 <dd>
                   Pickup is the time between the publisher’s timestamp and the first collection that
                   found the story. The median covers visible stories published in the hour ending at
-                  the edition time. Each grouped story counts once. If timestamps disagree on the
-                  order, pickup is unknown and excluded. All times are UTC.
+                  the edition time. The count beside it shows how many took under two minutes. Each
+                  grouped story counts once. If timestamps disagree on the order, pickup is unknown
+                  and excluded. All times are UTC.
                 </dd>
               </div>
               <div>
@@ -90,7 +117,7 @@ export default function About() {
               </div>
             </dl>
           </section>
-          <section>
+          <section id="research-signals">
             <h2>
               <span aria-hidden>02 /</span> Research signals
             </h2>
@@ -119,7 +146,7 @@ export default function About() {
               </div>
             </dl>
           </section>
-          <section>
+          <section id="prices">
             <h2>
               <span aria-hidden>03 /</span> Price comparison
             </h2>
@@ -144,7 +171,7 @@ export default function About() {
             </dl>
             <p>Timing alone cannot establish that the story caused the move.</p>
           </section>
-          <section>
+          <section id="keys">
             <h2>
               <span aria-hidden>04 /</span> Terminal keys
             </h2>
@@ -181,7 +208,7 @@ export default function About() {
           </section>
         </div>
         <div className="method-facts">
-          <section>
+          <section id="edition">
             <h2>
               <span aria-hidden>05 /</span> Edition settings
             </h2>
@@ -214,7 +241,7 @@ export default function About() {
               expire 12 hours after publication.
             </p>
           </section>
-          <section>
+          <section id="checks">
             <h2>
               <span aria-hidden>06 /</span> Evidence checks
             </h2>

@@ -687,97 +687,87 @@ button.publisher-line[aria-pressed="true"] {
     grid-template-columns: 1fr 50px 60px;
   }
 }
-@media (max-width: 400px) {
-  .research-workspace .pane-shortcuts svg {
-    display: none;
-  }
-}
 @media (max-width: 720px) {
-  .research-workspace .pane-shortcuts {
-    margin-top: 0;
-  }
-  .research-workspace .pane-shortcuts button {
-    font-size: 13px;
-    gap: 4px;
-  }
   .research-workspace {
     display: flex;
     flex-direction: column;
   }
-  .research-command {
-    display: block;
-  }
-
-  .desk-status > span:first-child {
-    order: 0;
-  }
-  .desk-status > span + span {
-    padding: 0 0 4px;
-  }
-  .desk-heading,
-  .desk-status {
-    gap: 2px;
-  }
-  .raw-reports .term-bar {
-    gap: 4px;
-  }
-  .raw-reports .term-bar h2 {
-    font-size: 12px;
-  }
-  .terminal-hint {
-    font-size: 11px;
-  }
-  .mobile-zone,
-  .report-time small {
-    display: inline;
+  .research-workspace .pane-shortcuts {
+    margin-top: 0;
   }
   .desk-main .news-activity {
     min-height: 252px;
   }
-  .hourly-monitor .monitor-name,
-  .hourly-monitor .monitor-latest {
-    display: none;
-  }
-  .hourly-monitor .monitor-symbol {
-    width: 60px;
-  }
-  .hourly-monitor .monitor-total {
-    width: 38px;
-  }
-  .hourly-monitor :is(th, td) {
-    font-size: 11px;
-    padding: 0;
-  }
-  .hourly-monitor thead th {
-    font-size: 10px;
-    padding: 0;
-  }
-  .hourly-monitor button {
-    font-size: 12px;
-  }
-  .hourly-monitor button,
-  button.publisher-line,
-  .all-publishers,
-  .publisher-focus {
-    min-height: 40px;
-  }
-  .publisher-line {
-    grid-template-columns: 1fr 50px 63px;
-  }
 
+  /* Keep the company, feed clock and controls above a full-width search field. */
+  .research-command {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "title controls"
+      "status controls"
+      "query query";
+    gap: 2px 6px;
+    padding-top: 0;
+  }
   .desk-heading,
   .desk-status {
-    flex-direction: column;
-    align-items: stretch;
+    display: contents;
   }
   .desk-heading h1 {
+    grid-area: title;
     font-size: 14px;
-    margin: 2px 0 3px;
     padding: 0;
   }
+  .desk-status > span:first-child {
+    grid-area: controls;
+    display: grid;
+    grid-template-columns: auto auto auto;
+    align-content: center;
+    gap: 1px 3px;
+  }
+  .desk-status b,
+  .desk-status time {
+    grid-column: 1;
+    text-align: right;
+    padding-right: 4px;
+    white-space: nowrap;
+  }
+  .desk-status b {
+    color: var(--key);
+    align-self: end;
+    text-transform: uppercase;
+  }
+  .desk-status b[data-live="true"] {
+    color: var(--green);
+  }
+  .desk-status time {
+    align-self: start;
+  }
+  .desk-status > span + span {
+    grid-area: status;
+    text-wrap: balance;
+  }
+  .desk-refresh {
+    min-width: 44px;
+    padding: 0;
+    grid-row: 1 / 3;
+  }
+  .desk-refresh:first-of-type {
+    grid-column: 2;
+  }
+  .desk-refresh + .desk-refresh {
+    grid-column: 3;
+  }
   .desk-main .company-search {
-    flex: auto;
+    grid-area: query;
     width: 100%;
+    height: 44px;
+    min-width: 0;
+    margin-top: 4px;
+  }
+  .desk-main .go {
+    min-width: 58px;
   }
   .desk-refresh,
   .panel-top button,
@@ -787,33 +777,94 @@ button.publisher-line[aria-pressed="true"] {
   .stock-scope button,
   .score-details summary,
   .coverage-details summary,
-  .report-company button {
+  .report-company button,
+  .desk-main .more-stories,
+  .hourly-monitor button,
+  button.publisher-line,
+  .all-publishers,
+  .publisher-focus {
     min-height: 44px;
   }
-  .desk-status {
-    gap: 0;
-    margin: 0;
+  .search-results {
+    display: grid;
+    max-height: 45dvh;
+    overflow-y: auto;
   }
-  .desk-status > span:first-child {
-    justify-content: space-between;
-  }
-  .desk-refresh {
-    min-width: 44px;
+  .search-results button {
+    display: grid;
+    grid-template-columns: 7ch 1fr;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
   }
   .filter-tabs:not([hidden]) {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .filter-tabs button,
   .stock-scope button {
-    font-size: 12px;
+    font-size: 13px;
     padding: 4px;
   }
+  .stock-scope {
+    font: 14px/1.35 var(--ui);
+    padding-block: 3px;
+  }
+  .stock-scope button {
+    white-space: nowrap;
+    padding-inline: 8px;
+  }
+
   .desk-layout:not([hidden]) {
     grid-template-columns: minmax(0, 1fr);
   }
   .research-panel[data-open="false"] {
     display: none;
+  }
+  .research-panel .panel-top {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  .panel-top button {
+    padding-inline: 4px;
+  }
+  .signal-bottom,
+  .signal-foot,
+  .detail-context,
+  .evidence-list strong,
+  .market-observation > p:not(.eyebrow),
+  .coverage-details {
+    font-family: var(--text);
+    line-height: 1.4;
+  }
+  .signal-bottom,
+  .signal-foot,
+  .market-observation > p:not(.eyebrow),
+  .coverage-details {
+    font-size: 13px;
+  }
+  .evidence-list strong,
+  .detail-context {
+    font-size: 16px;
+  }
+  .signal-bottom time {
+    white-space: nowrap;
+  }
+  .score-details dd {
+    flex-shrink: 0;
+  }
+
+  /* Keep the whole line available to the headline, even for long tickers. */
+  .raw-reports .term-bar {
+    gap: 4px;
+  }
+  .raw-reports .term-bar h2 {
+    font-size: 13px;
+    letter-spacing: 0;
+  }
+  .raw-reports .pane-id {
+    min-width: 28px;
   }
   .report-table,
   .report-table tbody {
@@ -828,11 +879,11 @@ button.publisher-line[aria-pressed="true"] {
   }
   .report-table tr {
     display: grid;
-    grid-template-columns: 46px minmax(0, 1fr) auto;
-    align-items: start;
-    gap: 5px 6px;
-    padding: 9px 8px;
-    border-bottom: 1px solid var(--rule);
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 8px;
+    padding: 0 9px 10px;
+    border-bottom: 1px solid var(--line);
   }
   .monitor-scroll .report-table td {
     width: auto;
@@ -846,56 +897,149 @@ button.publisher-line[aria-pressed="true"] {
   .report-time time {
     flex-direction: row-reverse;
     align-items: center;
-    gap: 4px;
-    font-size: 11px;
+    gap: 6px;
+    font-size: 12px;
   }
-  .report-time small {
-    font-size: 10px;
+  .report-time small,
+  .mobile-zone {
+    display: inline;
+    font-size: 11px;
   }
   td.report-publisher {
     grid-column: 2;
     grid-row: 1;
-    font-size: 12px;
+    padding-block: 4px;
+    font-size: 13px;
+  }
+  .report-company {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 6px;
+  }
+  .report-company button {
+    min-width: 44px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .report-table tr:has(.report-company button + button) .report-company {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .report-table tr:has(.report-company button + button) .report-publisher {
+    grid-column: 1 / 3;
+    padding-top: 10px;
   }
   .research-headline {
-    grid-row: 2;
-    grid-column: 2/-1;
+    grid-column: 1 / -1;
   }
   .research-coverage summary,
   .research-headline .research-coverage a {
     padding-block: 11px;
     font-size: 14px;
+    min-height: 44px;
   }
   .research-headline a {
     font-size: 16px;
-    line-height: 1.28;
-  }
-  .report-company {
-    grid-column: 1;
-    grid-row: 1/3;
-  }
-  .report-company button {
-    align-items: start;
-    width: 100%;
-    padding-top: 1px;
+    line-height: 1.3;
   }
   .monitor-scroll .report-table .report-state {
-    grid-column: 2/-1;
-    grid-row: 3;
+    grid-column: 1 / -1;
     text-align: left;
+    padding-top: 4px;
   }
 
+  /* Give all twelve hourly counts a full line, without dropping company names. */
+  .hourly-monitor .monitor-scroll,
+  .publisher-monitor .monitor-scroll {
+    max-height: min(60dvh, 480px);
+    scroll-padding-top: 58px;
+  }
+  .hourly-monitor :is(table, thead, tbody) {
+    display: block;
+  }
+  .hourly-monitor thead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  .hourly-monitor .monitor-scroll thead th {
+    position: static;
+  }
+  .hourly-monitor tr {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .hourly-monitor .monitor-scroll :is(th, td) {
+    display: grid;
+    place-items: center;
+    width: auto;
+    height: auto;
+    min-height: 25px;
+    padding: 2px 0;
+    font-size: 12px;
+  }
+  .hourly-monitor .monitor-scroll th:first-child {
+    grid-column: span 3;
+  }
+  .hourly-monitor .monitor-scroll :is(th:first-child, .monitor-name) {
+    justify-items: start;
+    padding: 0 5px;
+  }
+  .hourly-monitor .monitor-scroll .monitor-name {
+    grid-column: span 5;
+    text-align: left;
+  }
+  .hourly-monitor button,
+  .hourly-monitor .monitor-scroll td.monitor-name {
+    font-size: 14px;
+  }
+  .hourly-monitor .monitor-scroll :is(.monitor-total, .monitor-latest) {
+    grid-column: span 2;
+  }
+  .publisher-line {
+    grid-template-columns: minmax(0, 1fr) 50px 63px;
+  }
   .desk-coverage dl {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 5px 9px;
   }
   .desk-coverage dl div {
     justify-content: space-between;
     align-items: baseline;
+    gap: 4px;
   }
   .desk-coverage dl div:nth-child(even) {
     padding-left: 9px;
     border-left: 1px solid var(--line);
+  }
+  .desk-coverage dd {
+    white-space: nowrap;
+  }
+}
+@media (max-width: 360px) {
+  .report-time small {
+    display: block;
+    font-size: 11px;
+  }
+  .report-time time {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+  }
+  .raw-reports .terminal-hint {
+    font-size: 11px;
+  }
+  .raw-reports .term-bar h2 {
+    font-size: 12px;
+  }
+  .monitor-scroll .report-table tr {
+    padding-inline: 7px;
+  }
+  .hourly-monitor .monitor-scroll .monitor-latest {
+    font-size: 11px;
+    letter-spacing: 0;
   }
 }

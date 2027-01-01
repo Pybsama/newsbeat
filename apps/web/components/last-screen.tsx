@@ -42,7 +42,7 @@ export function LastScreen({ check, now }: { check: PriceCheck; now: number }) {
           <b>
             {check.received}/{check.requested}
           </b>{" "}
-          tickers priced
+          <span className="screen-unit">tickers </span>priced
         </span>
         <span>
           <b>{screen.qualified}</b> early {screen.qualified === 1 ? "match" : "matches"}

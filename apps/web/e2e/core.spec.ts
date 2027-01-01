@@ -284,6 +284,46 @@ test("a full edition keeps the lead, headlines and older reports in order withou
   expect(reads).toBe(1);
 });
 
+test("touch navigation keeps filters, search and the rotated story reader reachable", async ({
+  page,
+}) => {
+  test.skip(!test.info().project.use.hasTouch, "Phone interactions");
+  const reads = await openEdition(page);
+  const jump = page.getByRole("group", { name: "Jump to panel" });
+  await jump.getByRole("button", { name: "Search" }).tap();
+  const search = page.getByRole("textbox", { name: "Search stories, companies or tickers" });
+  await expect(search).toBeFocused();
+  await expect(search).toHaveCSS("font-size", "16px");
+  await search.fill("AAPL");
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await page.getByRole("button", { name: "Clear search" }).tap();
+  await search.blur();
+  await jump.getByRole("button", { name: "Activity" }).tap();
+  const plot = page.locator(".chart-plot");
+  await plot.tap();
+  await expect(plot.locator(".crosshair")).toBeVisible();
+  await expect(page.locator(".plot-readout")).toContainText(/\d\d:\d\d–\d\d:\d\d/);
+  await plot.tap();
+  await expect(plot.locator(".crosshair")).toHaveCount(0);
+  await jump.getByRole("button", { name: "News", exact: true }).tap();
+  const first = page.getByRole("article").first();
+  await expect(first).toBeInViewport();
+  await expect(page.getByLabel("Filter by source")).toBeInViewport();
+  await first.locator(".select-story").tap();
+  const reader = page.getByRole("dialog", { name: "Selected story" });
+  await expect(reader).toBeVisible();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(reader).toBeVisible();
+  await reader.getByRole("button", { name: "Next story" }).tap();
+  await expect(reader).toContainText("Ford recalls");
+  await reader.getByRole("button", { name: "Close story" }).tap();
+  await expect(reader).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await fits(page);
+  expect(reads).toEqual(["GET /api/feed"]);
+});
+
 test("ticker search, company and source filters use the same local edition", async ({ page }) => {
   const requests = await openEdition(page);
   const search = page.getByRole("textbox", { name: "Search stories, companies or tickers" });
@@ -924,6 +964,58 @@ test("the last screen explains zero early matches without fetching and stays out
   await expect.poll(() => reads).toBe(2);
 });
 
+test("phone research pages the list and aligns all twelve hours with their counts", async ({
+  page,
+}) => {
+  test.skip(!test.info().project.use.hasTouch, "Phone layout");
+  const snapshot = feed(
+    ...Array.from({ length: 14 }, (_, i) =>
+      makeReport(
+        "Ford factory news item " + i,
+        "https://example.test/ford-" + i,
+        "TEST ONLY Motor Report",
+        iso(NOW - (20 + i) * 60000),
+        NOW - 60000,
+      )!,
+    ),
+  );
+  snapshot.signals = [];
+  snapshot.reports[0]!.scores = {};
+  snapshot.coverage.scored_matches = 0;
+  let reads = 0;
+  await page.route("**/api/**", (route) => {
+    reads++;
+    return route.fulfill({ json: snapshot });
+  });
+  await page.goto("/app");
+  const rows = page.locator(".report-table tbody tr");
+  await expect(rows).toHaveCount(12);
+  await page.getByRole("button", { name: /Show more reports/ }).tap();
+  await expect(rows).toHaveCount(15);
+  const jump = page.getByRole("group", { name: "Jump to panel" });
+  await jump.getByRole("button", { name: "Companies" }).tap();
+  const table = page.getByRole("table", { name: "Company monitor" });
+  await expect(table).toBeInViewport();
+  const [hours, counts] = await table.evaluate((el) =>
+    ["thead tr", "tbody tr"].map((selector) =>
+      [...el.querySelector(selector)!.children].slice(-12).map((cell) => {
+        const { x, y } = cell.getBoundingClientRect();
+        return { x, y };
+      }),
+    ),
+  );
+  expect(new Set(hours!.map((h) => h.y)).size).toBe(1);
+  expect(new Set(counts!.map((c) => c.y)).size).toBe(1);
+  expect(new Set(counts!.map((c) => c.x)).size).toBe(12);
+  expect(counts!.map((c) => c.x)).toEqual(hours!.map((h) => h.x));
+  await jump.getByRole("button", { name: "Sources" }).tap();
+  await expect(page.locator("#publishers-title")).toBeInViewport();
+  await jump.getByRole("button", { name: "Reports" }).tap();
+  await expect(rows.first()).toBeInViewport();
+  await fits(page);
+  expect(reads).toBe(1);
+});
+
 test("research links publishers, company counts and hourly volume without extra reads", async ({
   page,
 }) => {
@@ -1123,6 +1215,30 @@ test("section navigation works at every width, including Escape on mobile", asyn
   await expect(page).toHaveURL(/\/about$/);
   await expect(page.getByRole("navigation")).toBeVisible({ visible: !mobile });
   await fits(page);
+});
+
+test("mobile resource shortcuts reach each section without reading the feed", async ({ page }) => {
+  test.skip(!test.info().project.use.hasTouch, "Phone shortcuts");
+  let reads = 0;
+  await page.route("**/api/**", (route) => {
+    reads++;
+    return route.abort();
+  });
+  await page.goto("/about");
+  await page.getByText("Sections", { exact: true }).tap();
+  const links = page.locator("main details a[href^='#']");
+  await expect(links).toHaveCount(7);
+  for (const id of await links.evaluateAll((items) => items.map((a) => a.getAttribute("href")!))) {
+    await expect(page.locator(id)).toHaveCount(1);
+  }
+  await links.filter({ hasText: "Research signals" }).tap();
+  await expect(page.locator("#research-signals")).toBeInViewport();
+  await page.getByRole("button", { name: "Navigation menu" }).tap();
+  await page.getByRole("navigation").getByRole("link", { name: "Playground" }).tap();
+  await page.locator(".lab-jump").tap();
+  await expect(page.locator("#signal-title")).toBeInViewport();
+  await fits(page);
+  expect(reads).toBe(0);
 });
 
 test("the offline trace and JSON agree without hitting the feed", async ({ page }) => {

@@ -32,10 +32,10 @@ export function PickupSummary({ reports, at }: { reports: Report[]; at: number }
       title="Publication to first seen for displayed stories published in the hour ending at the edition time"
     >
       <span>
-        Median pickup <b>{elapsed(median)}</b>
+        <span className="median-label">Median </span>pickup <b>{elapsed(median)}</b>
       </span>
       <span>
-        {fast}/{n} under 2m · 1h
+        {fast}/{n} under 2m <span className="pickup-window">· 1h</span>
       </span>
     </span>
   );

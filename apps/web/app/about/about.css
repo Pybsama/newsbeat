@@ -40,6 +40,9 @@
 .method-head svg {
   color: var(--blue);
 }
+.method-index {
+  display: none;
+}
 .method-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1fr);
@@ -110,30 +113,70 @@
   .method-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+  .method-head {
+    display: block;
+    position: relative;
+  }
+  .method-head h1 {
+    padding: 12px 100px 12px 8px;
+  }
+  .method-index {
+    display: block;
+  }
+  .method-index summary {
+    position: absolute;
+    top: 0;
+    right: 0;
+    cursor: pointer;
+    padding: 12px 8px;
+    min-height: 44px;
+    color: var(--blue);
+  }
+  .method-index ol {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(178px, 1fr));
+    margin: 0 0 4px;
+    padding: 0;
+    list-style: none;
+  }
+  .method-index li a {
+    justify-content: flex-start;
+    background: var(--surface);
+    color: var(--blue);
+    border: 1px solid var(--line);
+  }
   .method-head a {
-    min-height: 40px;
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .method-head > div a {
+    flex: 1;
+    justify-content: center;
+  }
+  .method-grid h2 {
+    padding: 6px 9px;
+  }
+  .method-grid > div:first-child dd,
+  .method-grid p {
+    line-height: 1.4;
+  }
+  .method-grid p,
+  .method-grid dl > div {
+    padding: 8px 9px;
   }
 }
 @media (max-width: 540px) {
   .method-grid > div:first-child dl > div {
     grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
   }
-  .method-head > div {
-    width: 100%;
+  .method-facts dl > div {
+    grid-template-columns: minmax(42%, 1fr) minmax(0, auto);
   }
-  .method-head h1 {
-    padding-block: 3px;
-  }
-  .method-head a {
-    flex: 1;
-    justify-content: center;
+  .method-head > div a {
     padding-inline: 2px;
   }
   .method-head svg {
     display: none;
-  }
-  .method-grid p,
-  .method-grid dl > div {
-    padding-block: 6px;
   }
 }

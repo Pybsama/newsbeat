@@ -63,6 +63,12 @@ export default function Activity({
   const [cursor, setCursor] = useState<number | null>(null);
   const active = cursor !== null ? Math.min(count - 1, cursor) : null;
 
+  function intervalAt(plot: HTMLDivElement, x: number) {
+    const box = plot.getBoundingClientRect();
+    const ratio = (x - box.left) / Math.max(1, box.width);
+    return Math.max(0, Math.min(count - 1, Math.floor(ratio * count)));
+  }
+
   return (
     <section className="term-panel news-activity" aria-label="News volume">
       <div className="term-bar">
@@ -114,12 +120,20 @@ export default function Activity({
             bins.join(", ") +
             " reports by interval, UTC."
           }
-          onPointerMove={(e) => {
-            const box = e.currentTarget.getBoundingClientRect();
-            const ratio = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
-            setCursor(Math.min(count - 1, Math.floor(ratio * count)));
+          onPointerDown={(e) => {
+            if (e.pointerType === "touch" && e.isPrimary) {
+              const next = intervalAt(e.currentTarget, e.clientX);
+              setCursor(active === next ? null : next);
+            }
           }}
-          onPointerLeave={() => setCursor(null)}
+          onPointerMove={(e) => {
+            if (e.isPrimary) setCursor(intervalAt(e.currentTarget, e.clientX));
+          }}
+          onPointerCancel={() => setCursor(null)}
+          onPointerLeave={(e) => {
+            // Let readers lift their finger to see a selected interval.
+            if (e.pointerType !== "touch") setCursor(null);
+          }}
         >
           <div className="chart-line">
             {ticks.map((n) => (

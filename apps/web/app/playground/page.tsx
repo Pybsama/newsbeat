@@ -19,6 +19,9 @@ export default function Playground() {
       <header>
         <h1>NewsBeat playground</h1>
         <p>Fictional data · No sign-in or API keys</p>
+        <a className="lab-jump" href="#signal-title">
+          Signals ↓
+        </a>
       </header>
       <HeadlineLab examples={headlines} />
       <SignalLab examples={createSignalExamples()} />

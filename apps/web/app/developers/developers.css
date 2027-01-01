@@ -47,7 +47,7 @@
   font-family: var(--mono);
 }
 .api-section > p,
-.api-endpoints li > span,
+.endpoint-description,
 .walkthrough li div {
   font: 15px/1.28 var(--text);
 }
@@ -165,7 +165,7 @@
   margin-bottom: 4px;
 }
 .response-meta span,
-.api-endpoints a span {
+.endpoint-url span {
   color: var(--green);
 }
 .response-meta a {
@@ -177,7 +177,7 @@
   padding: 0;
   margin: 0;
 }
-.api-endpoints li {
+.api-endpoints a {
   border-top: 1px solid var(--line);
   display: grid;
   align-items: baseline;
@@ -185,15 +185,17 @@
   gap: 1px 8px;
   padding: 4px 7px;
 }
-.api-endpoints a {
+.endpoint-url {
   display: flex;
   align-items: center;
   gap: 7px;
-  width: fit-content;
-  max-width: 100%;
 }
-.api-endpoints a svg {
-  flex-shrink: 0;
+.endpoint-description {
+  color: var(--ink);
+}
+.api-endpoints a:is(:hover, :focus-visible) {
+  background: var(--warm);
+  text-decoration: none;
 }
 .walkthrough-heading {
   justify-content: space-between;
@@ -244,10 +246,10 @@
   color: var(--blue);
 }
 @media (min-width: 881px) and (max-width: 1040px), (max-width: 540px) {
-  .api-endpoints li {
+  .api-endpoints a {
     grid-template-columns: minmax(0, 1fr);
   }
-  .api-endpoints li > span {
+  .endpoint-description {
     color: var(--muted);
   }
 }
@@ -256,16 +258,61 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .api-intro {
-    padding-block: 3px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 6px;
+    padding: 0 8px 6px;
+  }
+  .api-intro p {
+    grid-column: 1 / -1;
+  }
+  .api-intro a {
+    grid-area: 1 / 2;
+    font: 14px var(--ui);
+    color: var(--blue);
+  }
+  .api-intro a,
+  .api-section a:not(.api-endpoints a) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    gap: 4px;
+  }
+  .api-section h2 {
+    padding: 6px 9px;
+  }
+  .api-section > p,
+  .walkthrough li {
+    padding: 8px 9px;
+  }
+  .api-section > p,
+  .walkthrough li div {
+    line-height: 1.4;
   }
   .api-section button {
-    min-height: 42px;
+    min-height: 44px;
+    font-size: 14px;
   }
   .api-console .command {
-    min-height: auto;
+    min-height: 54px;
+    align-items: baseline;
+    padding: 10px 9px;
+    line-height: 1.5;
+  }
+  .api-console button {
+    flex: 1;
+    justify-content: center;
   }
   .api-endpoints a {
-    min-height: 32px;
+    min-height: 44px;
+    align-content: center;
+    row-gap: 4px;
+    padding: 8px 9px;
+  }
+  .walkthrough pre {
+    white-space: pre;
+    max-height: min(60svh, 430px);
+    overscroll-behavior-inline: contain;
   }
   .walkthrough ol {
     grid-template-columns: minmax(0, 1fr);
@@ -275,9 +322,18 @@
     border-top: 1px solid var(--line);
   }
 }
-@media (max-width: 400px) {
+@media (max-width: 540px) {
   .api-section button {
     padding-inline: 7px;
+  }
+  .endpoint-url svg {
+    margin-left: auto;
+  }
+  .walkthrough-heading [role="group"] {
+    width: 100%;
+  }
+  .walkthrough-heading button {
+    flex: 1;
   }
   .walkthrough-heading span {
     order: -1;

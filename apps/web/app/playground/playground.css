@@ -24,6 +24,9 @@
   padding: 3px 8px;
   color: var(--muted);
 }
+.lab-jump {
+  display: none;
+}
 .playground h1,
 .playground h2 {
   font: 15px/1.35 var(--mono);
@@ -177,14 +180,79 @@
     grid-template-columns: minmax(0, 1fr);
     font-size: 13px;
   }
+  .playground header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 6px;
+    padding-block: 0 6px;
+  }
+  .playground header p {
+    grid-column: 1 / -1;
+    font: 13px/1.3 var(--mono);
+  }
+  .lab-jump {
+    grid-area: 1 / 2;
+  }
   .playground button,
-  .lab-contribute a {
+  .playground a {
     min-height: 44px;
   }
+  .playground a {
+    display: inline-flex;
+    align-items: center;
+  }
+  .playground h2 {
+    padding-block: 6px;
+    font: 13px/18px var(--ui);
+  }
+  .playground textarea {
+    field-sizing: content;
+    min-height: 4.2em;
+    max-height: 32svh;
+  }
+  .lab-answer {
+    column-gap: 8px;
+  }
   .lab-list {
-    max-height: 32rem;
+    max-height: none;
+  }
+  .lab-list button {
+    grid-template-columns: minmax(0, 1fr) 7ch;
+    gap: 8px;
+  }
+  .lab-list button span:first-child {
+    font: 15px/1.35 var(--text);
+  }
+  .lab-list button span:last-child {
+    white-space: normal;
+  }
+  .lab-caption {
+    padding-block: 6px;
   }
   .playground .lab-scenarios {
-    grid-template-columns: 1fr 7ch 11ch;
+    grid-template-columns: minmax(0, 1fr) 7ch 11ch;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .lab-list .lab-scenarios span:first-child {
+    font: 14px/1.25 var(--ui);
+  }
+  .lab-reason {
+    margin: 6px 6px 0;
+    padding: 8px;
+  }
+  .lab-reason .lab-replay {
+    margin-top: 8px;
+    padding-top: 0;
+  }
+  .lab-contribute div {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(156px, 1fr));
+    gap: 1px;
+  }
+  .lab-contribute a {
+    padding: 8px;
+    font: 14px/1.25 var(--ui);
+    background: var(--surface);
   }
 }

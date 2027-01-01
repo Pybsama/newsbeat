@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import { Icon } from "./icons";
 
 const sections = [
   ["1", "News", "/", "News feed"],
@@ -113,7 +114,7 @@ export default function Header() {
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          {open ? "Close" : "Menu"}
+          <Icon name={open ? "close" : "menu"} size={21} />
         </button>
         <nav
           id="primary"
@@ -138,6 +139,13 @@ export default function Header() {
               </a>
             );
           })}
+          <a
+            href="/playground"
+            className="menu-lab"
+            aria-current={path === "/playground" ? "page" : undefined}
+          >
+            Playground
+          </a>
         </nav>
         <DeskClock />
         <a
@@ -146,7 +154,7 @@ export default function Header() {
           className="saved-mobile"
           aria-current={path === "/" && saved ? "page" : undefined}
         >
-          Saved
+          <Icon name="bookmark" size={16} /> Saved
         </a>
       </div>
     </header>

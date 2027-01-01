@@ -537,6 +537,9 @@ function Detail({
   );
 }
 
+// Touch tablets and landscape phones place the inline detail pane below the wire.
+const readerQuery = "(max-width: 720px), (max-width: 980px) and (pointer: coarse)";
+
 export default function MarketFeed() {
   const wire = usePublishedFeed(null, true, true);
   const { feed, published, available, loading, failed, limited, now, refresh, lastAutomatic } =
@@ -614,6 +617,21 @@ export default function MarketFeed() {
     return () => window.clearTimeout(timer);
   }, [published, lastAutomatic]);
 
+  // A filter can be changed from the pinned toolbar deep in the phone feed.
+  // Show the first match there without scrolling past a focused search field.
+  function showFirstMatch() {
+    const list = rows.current;
+    if (!list) return;
+    list.scrollTop = 0;
+    const panel = list.closest(".news-wire");
+    if (
+      panel &&
+      window.matchMedia("(max-width: 720px)").matches &&
+      panel.getBoundingClientRect().top < 0
+    )
+      requestAnimationFrame(() => panel.scrollIntoView({ block: "start" }));
+  }
+
   function reset() {
     setQuery("");
     setLatestOnly(false);
@@ -623,7 +641,7 @@ export default function MarketFeed() {
     setSource("");
     setChoice("");
     setLimit(21);
-    if (rows.current) rows.current.scrollTop = 0;
+    showFirstMatch();
   }
   function changeSort() {
     setOrder(ascending ? "newest" : "oldest");
@@ -632,7 +650,7 @@ export default function MarketFeed() {
   function changeFilter() {
     setChoice("");
     setLimit(20);
-    if (rows.current) rows.current.scrollTop = 0;
+    showFirstMatch();
   }
   function toggle(id: string) {
     const next = bookmarks.has(id)
@@ -826,7 +844,7 @@ export default function MarketFeed() {
     if (i !== -1) choose(i);
   }
   function choose(i: number) {
-    const mobile = window.matchMedia("(max-width: 720px)").matches;
+    const mobile = window.matchMedia(readerQuery).matches;
     if (mobile) {
       setChoice(filtered[i]!.id);
       setSheet(true);
@@ -853,7 +871,7 @@ export default function MarketFeed() {
       return;
     }
     dialog.showModal();
-    const mobile = window.matchMedia("(max-width: 720px)");
+    const mobile = window.matchMedia(readerQuery);
     function resize() {
       if (!mobile.matches) setSheet(false);
     }
@@ -962,7 +980,7 @@ export default function MarketFeed() {
             if (active) {
               search.current?.blur();
               selectIndex(0, true);
-              if (window.matchMedia("(max-width:720px)").matches) setSheet(true);
+              if (window.matchMedia(readerQuery).matches) setSheet(true);
             } else {
               const match = rows.current?.querySelector<HTMLAnchorElement>(".wire-directory a");
               if (match) match.focus();
@@ -990,7 +1008,8 @@ export default function MarketFeed() {
             autoCorrect="off"
             spellCheck={false}
             aria-label="Search stories, companies or tickers"
-            placeholder="Search news or ticker"
+            enterKeyHint="search"
+            placeholder="News or ticker"
             maxLength={100}
           />
           {query ? (
@@ -1090,7 +1109,17 @@ export default function MarketFeed() {
             <span className="pane-id" aria-hidden>
               01
             </span>
-            <h1 id="market-heading">{savedView ? "Saved stories" : "Market news"}</h1>
+            <h1 id="market-heading" tabIndex={-1}>
+              {savedView ? (
+                <>
+                  Saved<span> stories</span>
+                </>
+              ) : (
+                <>
+                  <span>Market </span>news
+                </>
+              )}
+            </h1>
             {canBrowse && (
               <>
                 <span className="panel-count">{pad(filtered.length)}</span>
@@ -1114,42 +1143,52 @@ export default function MarketFeed() {
                   {priority ? "Developing ↓" : ascending ? "Oldest ↑" : "Newest ↓"}
                 </button>
                 <div className="wire-options">
-                  <select
-                    value={ticker}
-                    aria-label="Filter by company"
-                    onChange={(e) => {
-                      setTicker(e.currentTarget.value);
-                      changeFilter();
-                    }}
-                  >
-                    <option value="">All tickers</option>
-                    {ticker && !companies.some((row) => row.stock.ticker === ticker) && (
-                      <option value={ticker}>{ticker}</option>
-                    )}
-                    {companies.map(({ stock: s }) => (
-                      <option key={s.beat_id} value={s.ticker}>
-                        {s.ticker} · {s.label}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={source}
-                    aria-label="Filter by source"
-                    onChange={(e) => {
-                      setSource(e.currentTarget.value);
-                      changeFilter();
-                    }}
-                  >
-                    <option value="">All sources</option>
-                    {source && !sources.includes(source) && (
-                      <option value={source}>{source}</option>
-                    )}
-                    {sources.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
+                  <label data-filtered={!!ticker}>
+                    <span aria-hidden>
+                      {ticker || "Ticker"} <Icon name="down" size={14} />
+                    </span>
+                    <select
+                      value={ticker}
+                      aria-label="Filter by company"
+                      onChange={(e) => {
+                        setTicker(e.currentTarget.value);
+                        changeFilter();
+                      }}
+                    >
+                      <option value="">All tickers</option>
+                      {ticker && !companies.some((row) => row.stock.ticker === ticker) && (
+                        <option value={ticker}>{ticker}</option>
+                      )}
+                      {companies.map(({ stock: s }) => (
+                        <option key={s.beat_id} value={s.ticker}>
+                          {s.ticker} · {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label data-filtered={!!source}>
+                    <span aria-hidden>
+                      Source <Icon name="down" size={14} />
+                    </span>
+                    <select
+                      value={source}
+                      aria-label="Filter by source"
+                      onChange={(e) => {
+                        setSource(e.currentTarget.value);
+                        changeFilter();
+                      }}
+                    >
+                      <option value="">All sources</option>
+                      {source && !sources.includes(source) && (
+                        <option value={source}>{source}</option>
+                      )}
+                      {sources.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
               </>
             )}
@@ -1291,7 +1330,8 @@ export default function MarketFeed() {
                 select={(s) => {
                   setTicker(s);
                   changeFilter();
-                  if (window.matchMedia("(max-width:980px)").matches) window.scrollTo({ top: 0 });
+                  if (window.matchMedia("(min-width:721px) and (max-width:980px)").matches)
+                    window.scrollTo({ top: 0 });
                 }}
               />
               {collected && (
@@ -1303,6 +1343,13 @@ export default function MarketFeed() {
                 className="story-sheet"
                 ref={sheetRef}
                 aria-label="Selected story"
+                onClick={(event) => {
+                  if (
+                    event.target === event.currentTarget &&
+                    event.clientY < event.currentTarget.getBoundingClientRect().top
+                  )
+                    setSheet(false);
+                }}
                 onCancel={() => setSheet(false)}
               >
                 {details}
@@ -1316,7 +1363,15 @@ export default function MarketFeed() {
                 )}
               </div>
             )}
-            {collected && <PaneShortcuts />}
+            {collected && (
+              <PaneShortcuts
+                onSearch={() => {
+                  window.scrollTo({ top: 0 });
+                  search.current?.focus({ preventScroll: true });
+                  search.current?.select();
+                }}
+              />
+            )}
           </>
         )}
       </div>

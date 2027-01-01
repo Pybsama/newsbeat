@@ -46,11 +46,13 @@ export default function Developers() {
           {endpoints.map(([url, description]) => (
             <li key={url}>
               <a href={url} target="_blank" rel="noreferrer">
-                <span>GET</span>
-                <code>{url}</code>
-                <Icon name="external" size={14} />
+                <span className="endpoint-url">
+                  <span>GET</span>
+                  <code>{url}</code>
+                  <Icon name="external" size={14} />
+                </span>
+                <span className="endpoint-description">{description}</span>
               </a>
-              <span>{description}</span>
             </li>
           ))}
         </ul>

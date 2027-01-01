@@ -14,6 +14,7 @@ import { STOCKS, type Signal } from "@rarebird/contracts";
 import { companies } from "@/lib/report-companies";
 
 const label = { developing: "Early watch", market_move: "Measured move", news_watch: "News watch" };
+const reportPage = 12;
 const time = (value: string) =>
   new Date(value).toLocaleString("en-GB", {
     day: "numeric",
@@ -42,16 +43,26 @@ export default function NewsDesk() {
     searchController = useRef<AbortController | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const [initialized, setInitialized] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  const [limit, setLimit] = useState(reportPage);
   useEffect(() => {
+    const screen = window.matchMedia("(max-width: 720px)");
+    const resize = () => setMobile(screen.matches);
+    resize();
+    screen.addEventListener("change", resize);
     const symbol = new URLSearchParams(window.location.search).get("stock");
     if (symbol && /^[A-Z][A-Z0-9.\-]{0,9}$/.test(symbol)) {
       setStock(symbol);
       setQuery(symbol);
     }
     setInitialized(true);
-    return () => searchController.current?.abort();
+    return () => {
+      screen.removeEventListener("change", resize);
+      searchController.current?.abort();
+    };
   }, []);
   const wire = usePublishedFeed(stock, initialized);
+  const status = wireState(wire);
   const { feed, loading, failed, now, refresh, available } = wire;
   const scopedQuote = stock
     ? [...quoteIndex(feed?.quotes ?? [], available, now).values()].find((q) => q.symbol === stock)
@@ -70,8 +81,14 @@ export default function NewsDesk() {
   const selectedSource = publishers.find((p) => p.name === publisher);
   const source = selectedSource?.name ?? "";
   const visibleReports = selectedSource?.stories ?? reports;
+  // Only paginate the rendered rows. Keep counts, monitors and timing on the full selection.
+  const reportRows = mobile ? visibleReports.slice(0, limit) : visibleReports;
   const edition = feed?.generated_at ? Date.parse(feed.generated_at) : now;
   const current = signals.find((s) => s.id === selected);
+  function closeResearch() {
+    setSelected(null);
+    opener.current?.focus();
+  }
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (
@@ -94,8 +111,7 @@ export default function NewsDesk() {
         event.target instanceof Element &&
         event.target.closest(".desk-main")
       ) {
-        setSelected(null);
-        opener.current?.focus();
+        closeResearch();
       }
     }
     document.addEventListener("keydown", onKey);
@@ -106,8 +122,11 @@ export default function NewsDesk() {
     : "Pause automatic news updates";
   function selectPublisher(name: string) {
     setPublisher(name);
-    if (window.matchMedia("(max-width:720px)").matches) {
-      document.getElementById("reports-heading")?.focus();
+    setLimit(reportPage);
+    if (mobile) {
+      const reports = document.getElementById("reports-heading");
+      reports?.focus({ preventScroll: true });
+      reports?.scrollIntoView({ block: "start" });
     }
   }
   function choose(symbol: string | null) {
@@ -118,8 +137,10 @@ export default function NewsDesk() {
     setQuery(symbol ?? "");
     setStock(symbol);
     setPublisher("");
+    setLimit(reportPage);
     setSelected(null);
     setFilter("all");
+    if (mobile) window.scrollTo({ top: 0 });
     window.history.replaceState(
       null,
       "",
@@ -128,6 +149,7 @@ export default function NewsDesk() {
   }
   async function search(event: React.FormEvent) {
     event.preventDefault();
+    if (mobile) queryInput.current?.blur();
     searchController.current?.abort();
     if (!query.trim()) {
       choose(null);
@@ -164,8 +186,9 @@ export default function NewsDesk() {
     setCopied(false);
     setCopyError("");
     requestAnimationFrame(() => {
-      heading.current?.focus();
-      heading.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      heading.current?.focus({ preventScroll: true });
+      if (mobile) heading.current?.closest("aside")?.scrollIntoView({ block: "start" });
+      else heading.current?.scrollIntoView({ block: "nearest" });
     });
   }
   async function copy(signal: Signal) {
@@ -210,6 +233,9 @@ export default function NewsDesk() {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Company or ticker"
+              enterKeyHint="search"
+              autoCorrect="off"
+              spellCheck={false}
               maxLength={80}
               autoComplete="off"
             />
@@ -221,7 +247,7 @@ export default function NewsDesk() {
         </div>
         <div className="desk-status" role="status">
           <span>
-            {wireState(wire)}
+            <b data-live={status === "Live"}>{status}</b>
             {feed?.generated_at && (
               <time dateTime={feed.generated_at} title={time(feed.generated_at)}>
                 {feed.generated_at.slice(11, 16)} UTC
@@ -248,7 +274,7 @@ export default function NewsDesk() {
               }}
               aria-label="Refresh saved snapshot"
             >
-              Refresh
+              {mobile ? <Icon name="refresh" /> : "Refresh"}
             </button>
           </span>
           {feed && (
@@ -258,32 +284,6 @@ export default function NewsDesk() {
             </span>
           )}
         </div>
-      </div>
-      <div className="screen-strip">
-        <PickupSummary reports={visibleReports} at={edition} />
-        {!stock && !source && feed?.coverage.price_check && (
-          <LastScreen check={feed.coverage.price_check} now={now} />
-        )}
-      </div>
-      {reportingOnly && <HeadlineTape reports={visibleReports} />}
-      <div className="filter-tabs" hidden={reportingOnly} role="group" aria-label="Filter signals">
-        {[
-          ["all", "All signals"],
-          ["developing", "Early watches"],
-          ["market_move", "Measured moves"],
-          ["news_watch", "News watches"],
-        ].map(([value, name]) => (
-          <button
-            key={value}
-            aria-pressed={filter === value}
-            onClick={() => {
-              setSelected(null);
-              setFilter(value!);
-            }}
-          >
-            {name}
-          </button>
-        ))}
       </div>
       {results.length > 0 && (
         <div className="search-results" aria-label="Company results">
@@ -299,6 +299,33 @@ export default function NewsDesk() {
           {searchError}
         </p>
       )}
+      <div className="screen-strip">
+        <PickupSummary reports={visibleReports} at={edition} />
+        {!stock && !source && feed?.coverage.price_check && (
+          <LastScreen check={feed.coverage.price_check} now={now} />
+        )}
+      </div>
+      {reportingOnly && <HeadlineTape reports={visibleReports} />}
+      <div className="filter-tabs" hidden={reportingOnly} role="group" aria-label="Filter signals">
+        {[
+          ["all", "All signals", "All"],
+          ["developing", "Early watches", "Early"],
+          ["market_move", "Measured moves", "Moves"],
+          ["news_watch", "News watches", "News"],
+        ].map(([value, name, short]) => (
+          <button
+            key={value}
+            aria-label={name}
+            aria-pressed={filter === value}
+            onClick={() => {
+              setSelected(null);
+              setFilter(value!);
+            }}
+          >
+            {mobile ? short : name}
+          </button>
+        ))}
+      </div>
       {stock && (
         <div className="stock-scope">
           <span>
@@ -312,7 +339,9 @@ export default function NewsDesk() {
               </>
             )}
           </span>
-          <button onClick={() => choose(null)}>Show all companies ×</button>
+          <button aria-label="Show all companies" onClick={() => choose(null)}>
+            {mobile ? "All companies ×" : "Show all companies ×"}
+          </button>
         </div>
       )}
       <div className="desk-layout" hidden={reportingOnly}>
@@ -400,14 +429,11 @@ export default function NewsDesk() {
                   <span aria-hidden="true">02 / </span>Research view
                 </span>
                 <button
-                  onClick={() => {
-                    setSelected(null);
-                    opener.current?.focus();
-                  }}
+                  onClick={closeResearch}
                   aria-label="Close research view"
                   aria-keyshortcuts="Escape"
                 >
-                  Esc ×
+                  {mobile ? "Close ×" : "Esc ×"}
                 </button>
               </div>
               <h2 id="research-title" ref={heading} tabIndex={-1}>
@@ -555,7 +581,7 @@ export default function NewsDesk() {
             </span>
           </div>
           {source && (
-            <button className="publisher-focus" onClick={() => setPublisher("")}>
+            <button className="publisher-focus" onClick={() => selectPublisher("")}>
               {source} ×
             </button>
           )}
@@ -582,7 +608,7 @@ export default function NewsDesk() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleReports.map((report) => (
+                  {reportRows.map((report) => (
                     <tr key={report.id}>
                       <td className="report-time">
                         <time dateTime={report.published_at} title={time(report.published_at)}>
@@ -662,6 +688,12 @@ export default function NewsDesk() {
                   ))}
                 </tbody>
               </table>
+              {reportRows.length < visibleReports.length && (
+                <button className="more-stories" onClick={() => setLimit(limit + reportPage)}>
+                  Show more reports · {reportRows.length}/{visibleReports.length}{" "}
+                  <Icon name="down" />
+                </button>
+              )}
             </div>
           ) : (
             <p className="no-report">
