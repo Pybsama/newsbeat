@@ -244,6 +244,11 @@ export async function runRefresh(mode: "news" | "full" | "signals" = "full") {
   });
 }
 
+function rapidPickup({ report }: Mapping) {
+  const lag = Date.parse(report.first_seen_at) - Date.parse(report.published_at);
+  return lag >= 0 && lag < 120_000;
+}
+
 // One price batch under the same reservation and publication as this minute's news.
 async function screenMinute(
   repo: MemoryRepository,
@@ -316,19 +321,42 @@ async function screenMinute(
     const left = allowance - daily.reduce((sum, a) => sum + a.questions, 0);
     const limit =
       daily.length >= capped.callCap ? 0 : Math.min(4, Math.floor(left / dimensions.length));
+    const unattempted = ({ report, stockId }: Mapping) =>
+      !report.scores[stockId] && !attempted.has(mappingId(report, stockId));
     const jobs: Mapping[] = [];
     for (const job of quiet) {
-      const { report, stockId } = job;
-      if (report.scores[stockId] || attempted.has(mappingId(report, stockId))) continue;
+      if (!unattempted(job)) continue;
       if (limit < 1) {
         check.status = "budget_limit";
         break;
       }
-      if (jobs.some((j) => j.stockId === stockId || j.report.id === report.id)) continue;
+      if (jobs.some((j) => j.stockId === job.stockId || j.report.id === job.report.id)) continue;
       jobs.push(job);
       if (jobs.length >= limit) break;
     }
-    if (jobs.length) {
+    const stop = Math.floor(now / NEWS_INTERVAL_MS) * NEWS_INTERVAL_MS;
+    // Keep the last unlocked call for a newer rapid pickup awaiting its first full
+    // bar. The oldest quiet job sets the deadline: one full bar plus two ticks.
+    // Repeated headlines cannot reset that deadline. Never hold for missing prices.
+    const hold =
+      daily.length + 1 === capped.callCap &&
+      jobs.length > 0 &&
+      screen.waiting > 0 &&
+      quiet.every(
+        (job) =>
+          !unattempted(job) ||
+          (!rapidPickup(job) && Date.parse(job.report.first_seen_at) > stop - 3 * NEWS_INTERVAL_MS),
+      ) &&
+      targets.jobs.some(
+        (job) =>
+          !job.ready &&
+          job.report.published_at > jobs[0]!.report.published_at &&
+          rapidPickup(job) &&
+          unattempted(job) &&
+          bars?.get(job.symbol)?.at(-1)?.end === stop &&
+          sessionMinute(stop + 2 * NEWS_INTERVAL_MS) >= 0,
+      );
+    if (jobs.length && !hold) {
       if (await scoreBatch(repo, lease, memory, jobs, capped, dependencies.evaluate))
         check.scored = jobs.length;
       else check.status = "scoring_failed";

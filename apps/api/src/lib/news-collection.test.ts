@@ -15,6 +15,114 @@ import {
 } from "./matching.js";
 
 const now = Date.parse("2026-12-29T22:00:00Z");
+const emptyResponse = (url: string) =>
+  new Response(url === EDGAR_URL ? "<feed></feed>" : "<rss><channel></channel></rss>");
+
+test("the first half hour alternates filings and news without dropping broader companies", async () => {
+  for (const open of ["2027-01-04T14:30Z", "2027-07-06T13:30Z"]) {
+    const start = Date.parse(open);
+    const names = new Set<string>();
+    const normal = new Set<string>();
+    const active = new Set<string>();
+    let checks = 0;
+    for (let i = -120; i < 180; i++) {
+      let link = "";
+      const result = await collectMinuteNews(start + i * 60_000, async (input) => {
+        link = String(input);
+        checks++;
+        return emptyResponse(link);
+      });
+      assert.equal(result.source_checks, 1);
+      assert.equal(result.sources_ok, 1);
+      if (i === 31) assert.match(link, /cnbc\.com|dowjones\.io/);
+      if (i >= 0 && i < 30) {
+        if (i % 2 === 1) assert.equal(link, EDGAR_URL);
+        else assert.match(link, /^https:\/\/news\.google\.com/);
+      }
+      const query = new URL(link).searchParams.get("q");
+      if (query) {
+        const terms = [...query.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+        assert.ok(terms.length <= 28);
+        for (const term of terms) {
+          names.add(term);
+          if (query.startsWith("when:5h")) normal.add(term);
+          if (i >= 0 && i < 8) active.add(term);
+        }
+      }
+    }
+    assert.equal(checks, 300);
+    for (const stock of STOCKS) assert.ok(names.has(companySearchTerm(stock.label)), stock.label);
+    assert.equal(normal.size, new Set(STOCKS.map((s) => s.label)).size - 32);
+    for (const term of [1, 2].flatMap((n) => newsPlan(n).searches[1]!.keywords))
+      assert.ok(active.has(term), term);
+  }
+});
+
+test("a closed session keeps its regular issuer check and does not displace a publisher", async () => {
+  for (const date of ["2027-01-01", "2027-01-02"]) {
+    const calls: string[] = [];
+    for (const clock of ["14:33", "14:57", "15:01"]) {
+      await collectMinuteNews(Date.parse(date + "T" + clock + ":10Z"), async (input) => {
+        calls.push(String(input));
+        return emptyResponse(String(input));
+      });
+    }
+    assert.match(new URL(calls[0]!).searchParams.get("q")!, /^when:5h /);
+    assert.match(calls[1]!, /cnbc\.com|dowjones\.io/);
+    assert.equal(calls[2], EDGAR_URL);
+  }
+});
+
+test("a filing arriving just after the opening check reaches the price queue before two minutes", async () => {
+  const start = Date.parse("2027-01-04T14:31:10Z");
+  const accession = "0001628280-26-081411";
+  const url =
+    "https://www.sec.gov/Archives/edgar/data/1069183/000162828026081411/" +
+    accession +
+    "-index.htm";
+  const published = new Date(start + 1000).toISOString();
+  const entry = `<entry><title>8-K - AXON ENTERPRISE, INC. (0001069183) (Filer)</title>
+      <link rel="alternate" href="${url}"/><updated>${published}</updated>
+      <id>urn:tag:sec.gov,2008:accession-number=${accession}</id></entry>`;
+  const at = start + 120_000;
+  const result = await collectMinuteNews(at, async (input) =>
+    String(input) === EDGAR_URL
+      ? new Response("<feed>" + entry + "</feed>")
+      : emptyResponse(String(input)),
+  );
+  const report = result.reports[0]!;
+  assert.equal(report?.published_at, published);
+  assert.equal(Date.parse(report.first_seen_at) - Date.parse(report.published_at), 119000);
+  assert.deepEqual(priceTargets({ ...emptyMemory(), reports: result.reports }, at).symbols, [
+    "AXON",
+  ]);
+});
+
+test("actionable results, outlook and disclosures survive the Google filter without accepting recaps or promos", async () => {
+  const titles = [
+    "Intel lowers outlook for the second half",
+    "Cisco reports Q3 results",
+    "Nvidia reports a $4 billion loss in second quarter",
+    "Amazon discloses material weakness in internal controls",
+    "Why Cisco reports Q3 results early?",
+    "Promo code for Intel lowers outlook on laptop prices",
+  ];
+  const result = await collectMinuteNews(now, async () => {
+    const body = titles
+      .map(
+        (title, i) =>
+          `<item><title>${title}</title><link>https://example.test/${i}</link><source>Wire</source><pubDate>${new Date(now - 73_000).toUTCString()}</pubDate></item>`,
+      )
+      .join("");
+    return new Response("<rss><channel>" + body + "</channel></rss>");
+  });
+  assert.deepEqual(new Set(result.reports.map((r) => r.title)), new Set(titles.slice(0, 4)));
+  assert.deepEqual(
+    priceTargets({ ...emptyMemory(), reports: result.reports }, now).symbols.sort(),
+    ["AMZN", "CSCO", "INTC", "NVDA"],
+  );
+});
+
 test("one request a minute covers urgent terms every two minutes and preserves issuer coverage", async () => {
   const names = new Set<string>();
   const publishers = new Set<string>();
@@ -160,7 +268,16 @@ test("spare search slots follow multiple publishers without promoting recaps to 
       now,
     )!,
   );
-  const full = await queryFor([first, second, ...leads]);
+  const overlap = makeReport(
+    "Google raises guidance following strong demand",
+    "https://example.test/overlap",
+    "Wire",
+    new Date(now - 10_000).toISOString(),
+    now,
+  )!;
+  // This minute already includes Google. It must not consume one of the three follow-ups.
+  assert.match(await queryFor([]), /"Google"/);
+  const full = await queryFor([overlap, first, second, ...leads]);
   assert.doesNotMatch(full, /"Cisco"/);
   for (const name of ["IBM", "Advanced Micro Devices", "Qualcomm"])
     assert.ok(full.includes('"' + name + '"'), name);

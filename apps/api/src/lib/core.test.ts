@@ -1240,6 +1240,78 @@ test("a new story gets an immediate quote, a completed minute before review, the
   assert.equal((await repo.control()).value.attempts.length, 1);
 });
 
+test("the last unlocked AI call can wait at most two ticks for a faster pickup with current bars", async () => {
+  for (const scenario of [
+    "rapid",
+    "continuous",
+    "slow",
+    "missing",
+    "readyRapid",
+    "spare",
+    "close",
+  ]) {
+    const start = Date.parse(
+      scenario === "close" ? "2027-01-04T20:59:10Z" : "2027-01-04T15:40:10Z",
+    );
+    let now = start;
+    const repo = new MemoryRepository(new TestStore(), () => now);
+    const lead = (issuer: string, seen: number, lag: number) =>
+      makeReport(
+        issuer + " raises guidance after sales update",
+        "https://example.test/" + issuer,
+        "Publisher",
+        iso(seen - lag),
+        seen,
+      )!;
+    const ready = lead("Apple", start - 120_000, scenario === "readyRapid" ? 30_000 : 240_000);
+    const incoming = lead("Microsoft", start, scenario === "slow" ? 120_000 : 119_999);
+    const hold = scenario === "rapid" || scenario === "continuous";
+    let calls = 0;
+    for (let tick = 0; tick <= (hold ? 2 : 0); tick++) {
+      now = start + tick * NEWS_INTERVAL_MS;
+      const reports = tick === 0 ? [ready, incoming] : [];
+      if (tick === 2 && scenario === "continuous") reports.push(lead("Tesla", now, 10_000));
+      const result = await refreshSignals(
+        repo,
+        {
+          ...limits,
+          questionCap: scenario === "spare" ? 12 : 6,
+          callCap: scenario === "spare" ? 2 : 1,
+        },
+        {
+          collect: async () => ({
+            reports,
+            quotes: [],
+            notes: [],
+            source_checks: 1,
+            sources_ok: 1,
+          }),
+          bars: async (symbols) => {
+            const current = minutes(now - 10_000);
+            const missing = scenario === "missing" || (tick === 2 && scenario === "continuous");
+            return new Map(
+              symbols.filter((s) => s !== "MSFT" || !missing).map((s) => [s, current]),
+            );
+          },
+          evaluate: (input, ledger) => {
+            calls++;
+            return mockJudgment(input, ledger);
+          },
+        },
+      );
+      assert.equal(result.status, "published");
+      const waiting = hold && tick < 2;
+      assert.equal(result.price_check?.scored, waiting ? 0 : 1, scenario);
+      assert.equal((await repo.control()).value.attempts.length, waiting ? 0 : 1, scenario);
+      if (waiting) assert.equal(result.price_check?.screen?.unreviewed, 1);
+    }
+    assert.equal(calls, 1, scenario);
+    const [watch] = buildFeed(await repo.read(), now).signals;
+    assert.equal(watch?.kind, "developing");
+    assert.equal(watch?.ticker, scenario === "rapid" ? "MSFT" : "AAPL", scenario);
+  }
+});
+
 test("incremental prices retain the full range and retire the specific story after a corrected spike", async () => {
   const { repo, advance, report } = await publishedEdition();
   let count = 0;

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Report } from "@rarebird/contracts";
 import { EDGAR_SOURCE, filingStocks } from "./providers/edgar.js";
-import { groupStories, withSources } from "./stories.js";
+import { developingHeadline, groupStories, withSources } from "./stories.js";
 import { RETENTION_MS, iso } from "./memory.js";
 import { matchStocks, reviewedCandidates } from "./company-matcher.js";
 // Shared company rules live in company-matcher.ts so the playground can run them locally.
@@ -111,7 +111,9 @@ export function isCompanyNews(title: string) {
   return (
     title.length <= 500 &&
     !noise.some((pattern) => pattern.test(title)) &&
-    (hasEvent(title) || business.some((pattern) => pattern.test(title)))
+    (hasEvent(title) ||
+      business.some((pattern) => pattern.test(title)) ||
+      developingHeadline(title))
   );
 }
 // Remove outdated, unscored name collisions from the rolling edition on

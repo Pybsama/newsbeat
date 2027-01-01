@@ -103,9 +103,11 @@ export default function About() {
                 <dd>
                   Pickup is the time between the publisher’s timestamp and the first collection that
                   found the story. The median covers visible stories published in the hour ending at
-                  the edition time. The count beside it shows how many took under two minutes. Each
-                  grouped story counts once. If timestamps disagree on the order, pickup is unknown
-                  and excluded. All times are UTC.
+                  the edition time. The count beside it shows how many took under two minutes.
+                  Select News signals to measure developing stories alone. NewsBeat checks one
+                  source per minute. Publishers and search indexes can post stories later. Each
+                  grouped story counts once. Inconsistent timestamps are excluded. All times are
+                  UTC.
                 </dd>
               </div>
               <div>

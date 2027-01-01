@@ -35,15 +35,17 @@ const earlyCloses = new Set([
   "2029-12-24",
 ]);
 
+const newYorkTime = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  hourCycle: "h23",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 export function sessionMinute(now: number) {
   const day = new Date(now).getUTCDay();
   if (day === 0 || day === 6) return -1;
-  const time = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    hourCycle: "h23",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(now);
+  const time = newYorkTime.format(now);
   const minute = Number(time.slice(0, 2)) * 60 + Number(time.slice(-2));
   if (minute < 570 || minute >= 960) return -1;
   // During these hours New York and UTC always have the same calendar date.

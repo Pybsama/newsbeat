@@ -1,6 +1,6 @@
 import { NEWS_INTERVAL_MS, STOCKS, type Quote, type Report } from "@rarebird/contracts";
 import { developingNews, eligibleMatch } from "./stories.js";
-import { EARLY_WINDOW } from "./early-prices.js";
+import { EARLY_WINDOW, sessionMinute } from "./early-prices.js";
 import { boundedFetch } from "./bounded-fetch.js";
 import { iso, type Memory } from "./memory.js";
 import {
@@ -202,7 +202,7 @@ export function newsPlan(round: number) {
 const issuerLabels = new Map(STOCKS.map((s) => [s.beat_id, s.label]));
 // The snapshot is already grouped and newest first. Only use catalog terms,
 // never arbitrary text from a headline. No extra reads or model requests.
-function followUps(reports: readonly Report[], now: number) {
+function followUps(reports: readonly Report[], now: number, scheduled: string[]) {
   const leads = new Set<string>();
   const firstSource = new Map<string, string>();
   const active = new Set<string>();
@@ -219,7 +219,7 @@ function followUps(reports: readonly Report[], now: number) {
     const source = report.source.trim().toLowerCase();
     for (const id of report.candidates) {
       const name = issuerLabels.get(id);
-      if (!name || !eligibleMatch(report, id)) continue;
+      if (!name || scheduled.includes(name) || !eligibleMatch(report, id)) continue;
       if (lead) leads.add(name);
       if (leads.size === 3) return [...leads];
       // Distinct grouped stories from different publishers can fill spare
@@ -231,6 +231,31 @@ function followUps(reports: readonly Report[], now: number) {
   return [...new Set([...leads, ...active])].slice(0, 3);
 }
 
+// Spend spare query terms on concrete actions instead of exchange tags.
+const catalysts = [
+  "lowers outlook",
+  "discloses material",
+  "quarterly results",
+  "cuts outlook",
+  "breach exposed",
+  "lawsuit alleges",
+  "raises outlook",
+  "reports results",
+  ...eventTerms.flat().filter((term) => !["NYSE", "NASDAQ", "quarterly results"].includes(term)),
+  "primary endpoint",
+];
+
+// Reserve one half-hour per UTC day for the New York open. Count only the
+// other 47 blocks so skipped issuer groups resume in order without stored state.
+// On closed days, repeat a block rather than taking an opening pause.
+function issuerCycle(cycle: number, session: number) {
+  const day = Math.floor(cycle / 48);
+  const halfHour = cycle % 48;
+  // 10:00 New York falls at 14:00 or 15:00 UTC, depending on daylight saving.
+  const afterOpen = halfHour >= 30 || (halfHour >= 28 && session >= 30);
+  return cycle - day - Number(afterOpen);
+}
+
 // A single public request per UTC minute. Absolute slots keep a late or missed
 // run from delaying other sources. Even minutes always check urgent catalysts.
 function minutePlan(now: number, reports: readonly Report[]) {
@@ -239,18 +264,31 @@ function minutePlan(now: number, reports: readonly Report[]) {
   const slot = minute % 30;
   if (slot % 2 === 0) {
     const round = minute / 2;
-    const search = eventSearch(round);
-    const names = [...rotate(frequent, round, 4), ...followUps(reports, now)];
-    search.keywords = [
-      ...new Set([...search.keywords, "regulators expand", ...companyTerms(names)]),
-    ];
-    return { searches: [search], publisher: null, edgar: false };
+    const names = rotate(frequent, round, 8);
+    const issuers = companyTerms([...names, ...followUps(reports, now, names)]);
+    const keywords = [...recurringEvents, "regulators expand", ...issuers];
+    // Two terms always fit, up to five when follow-up slots are free.
+    keywords.push(...rotate(catalysts, round, 2));
+    for (const term of catalysts) {
+      if (keywords.length >= 28) break;
+      if (!keywords.includes(term)) keywords.push(term);
+    }
+    return { searches: [{ keywords, hours: 1 }], publisher: null, edgar: false };
   }
+  const session = sessionMinute(now);
+  if (session >= 0 && session < 30) return { searches: [], publisher: null, edgar: true };
+  // Move the displaced publisher check to 10:01, after the opening burst.
+  if (session === 31)
+    return {
+      searches: [],
+      publisher: MARKET_FEEDS[(cycle - 1) % MARKET_FEEDS.length]!,
+      edgar: false,
+    };
   if (slot % 4 === 1) return { searches: [], publisher: null, edgar: true };
   if (slot === 27)
     return { searches: [], publisher: MARKET_FEEDS[cycle % MARKET_FEEDS.length]!, edgar: false };
   // Six 28-name searches per half hour, independent of the follow-up pool.
-  const group = 6 * cycle + Math.floor(slot / 4);
+  const group = 6 * issuerCycle(cycle, session) + Math.floor(slot / 4);
   return { searches: [issuerSearch(group)], publisher: null, edgar: false };
 }
 

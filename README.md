@@ -26,7 +26,7 @@
 
 _The terminal above uses fictional headlines and prices. [See the latest edition →](https://news-beat.vercel.app/)_
 
-- **Median pickup** shows how long it took NewsBeat to find stories published in the past hour of the displayed edition. The count beside it shows how many arrived in under two minutes. Filter by ticker or publisher to narrow the sample. [See the search schedule and timing limits](docs/ARCHITECTURE.md#collection).
+- **Median pickup** shows how long it took NewsBeat to find stories published in the past hour of the displayed edition. The count beside it shows how many arrived in under two minutes. Select **News signals** to see pickup for developing stories alone. A one-minute collection interval covers one source at a time. [See the search schedule and timing limits](docs/ARCHITECTURE.md#collection).
 - Select **Early watches** for fresh stories with TypeSafe AI evidence and an observed stock move below 0.35% from the pre-news price.
 - **Last screen** explains why other stories missed the cut. For example, an empty watch list can mean the stock already moved or there was no price to compare.
 

@@ -48,9 +48,14 @@ export function developingNews(report: Report, now: number) {
   if (age < 0 || age >= DEVELOPING_NEWS_MS) return false;
   if (!report.candidates.some((id) => eligibleMatch(report, id))) return false;
   if (report.source === EDGAR_SOURCE) return true;
+  return developingHeadline(report.title);
+}
+
+// The broad RSS filter must admit every development that the price screen can use.
+export function developingHeadline(title: string) {
   return (
-    !commentary.some((pattern) => pattern.test(report.title)) &&
-    actions.some((pattern) => pattern.test(report.title))
+    !commentary.some((pattern) => pattern.test(title)) &&
+    actions.some((pattern) => pattern.test(title))
   );
 }
 
