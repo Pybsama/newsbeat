@@ -149,6 +149,18 @@
 .lab-reason p {
   margin-top: 5px;
 }
+.lab-reason .lab-replay {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin-top: 12px;
+  color: var(--muted);
+}
+.lab-reason code {
+  display: block;
+  font: 13px/1.6 var(--mono);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
 .lab-contribute h2 {
   background: var(--chrome);
 }

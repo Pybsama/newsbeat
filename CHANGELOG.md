@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-01 · Early watches and news pickup
+
+The terminal separates developing headlines from early watches and shows the time from publication to discovery. Open the last stock screen to see which stories had usable prices and which passed review. Scheduled price and AI checks now skip NYSE holidays and stop at scheduled early closes for 2027–2029.
+
+Replay any of the [five playground scenarios](examples/README.md#walk-through-a-news-signal-offline) locally. The command-line demo now handles missing prices and displays the largest observed move.
+
 ## 2026-12-31 · News terminal and contributor quickstart
 
 The terminal groups repeated coverage, surfaces developing stories and links reports to stock observations. The Vercel job checks one rotating news source each minute when enabled. Optional price checks share that job and target stocks with developing stories.

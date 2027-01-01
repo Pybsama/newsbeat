@@ -23,6 +23,7 @@ Browse [all good first issues](https://github.com/thepeternemec/newsbeat/issues?
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | A company name matched the wrong stock        | [Matching rules](apps/api/src/lib/company-matcher.ts) · [Company matching tests](apps/api/src/lib/matching.test.ts) |
 | A second publisher made an old story look new | [Story grouping tests](apps/api/src/lib/stories.test.ts)                                                            |
+| A stock moved before the story qualified      | [Early price checks](apps/api/src/lib/early-prices.test.ts) · [Market open replay](apps/api/src/lib/core.test.ts)   |
 | A headline got the wrong topic                | [Terminal topic tests](apps/web/e2e/news-topic.spec.ts)                                                             |
 | A setup step was unclear                      | [Development guide](docs/DEVELOPMENT.md)                                                                            |
 
@@ -41,7 +42,9 @@ npm ci
 npm run demo
 ```
 
-Run `npm run dev` to open the [local app](http://localhost:3000) or [local playground](http://localhost:3000/playground). For a focused check, run `npm run test:one -- matching` or replace `matching` with `headlines`, `rss` or `stories`. Run `npm run test:one` to list the available test suites. The [development guide](docs/DEVELOPMENT.md) covers browser tests and optional data sources. [Git hooks](.githooks/README.md) are optional.
+Run `npm run dev` to open the [local app](http://localhost:3000) or [local playground](http://localhost:3000/playground). For a focused check, run `npm run test:one -- matching` or replace `matching` with `headlines`, `rss` or `stories`. Run `npm run test:one` to list the available test suites.
+
+For early watches, replay [a scenario](examples/README.md#walk-through-a-news-signal-offline) and run `npm run test:one -- early-prices` for trading hours or `npm run test:one -- core` for the opening sequence. The [development guide](docs/DEVELOPMENT.md) covers browser tests and optional data sources. [Git hooks](.githooks/README.md) are optional.
 
 ## Get your first pull request reviewed
 

@@ -20,11 +20,15 @@
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-**NewsBeat is an open-source stock news terminal.** It matches stories to US-listed stocks, groups repeat coverage and links each headline to its source. When quotes are available, you can compare prices before and after publication.
+**NewsBeat is an open-source stock news terminal.** Follow a story from the publisher’s timestamp to the moment NewsBeat first saw it. When prices are available, see how far the stock moved from its pre-news price, including spikes that reversed.
 
 [![NewsBeat terminal showing a fictional NVIDIA guidance update, the early watch, a company monitor and the news timeline](docs/terminal.png)](https://news-beat.vercel.app/)
 
 _The terminal above uses fictional headlines and prices. [See the latest edition →](https://news-beat.vercel.app/)_
+
+- **Median pickup** shows how long it took NewsBeat to find stories published in the past hour of the displayed edition. Filter by ticker or publisher to narrow the sample.
+- Select **Early watches** for fresh stories with TypeSafe AI evidence and an observed stock move below 0.35% from the pre-news price.
+- **Last screen** explains why other stories missed the cut. For example, an empty watch list can mean the stock already moved or there was no price to compare.
 
 ## Why we built a terminal
 
@@ -60,11 +64,15 @@ The [example](examples/news-to-signal.mjs) sends a fictional guidance update thr
 ```text
 NVDA · NVIDIA
 NVIDIA raises revenue guidance after new orders
+Pickup 60s
 Finding: developing
 Measured reaction: 0.10%
+Largest observed move 0.10%
 ```
 
-The story appeared at 14:20 UTC. NewsBeat first saw it at 14:21. The sample price went from $100.00 before publication to $100.10 at 14:30. Run `npm run --silent demo -- --json` to inspect the timestamps, evidence and simulated scores.
+The story appeared at 14:20 UTC. NewsBeat first saw it at 14:21. The stock went from $100.00 before publication to $100.10 at 14:30.
+
+Now run `npm run demo -- --scenario reversal`. The stock ends at the same price, but this time it touched $101 first. That earlier move disqualifies the early watch. [Try all five scenarios](examples/README.md#walk-through-a-news-signal-offline) or add `--json` to inspect the timestamps and simulated scores.
 
 ## Run your own terminal
 

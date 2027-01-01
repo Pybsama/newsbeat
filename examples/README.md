@@ -13,7 +13,22 @@ npm run --silent demo -- --json
 
 The dataset is marked `synthetic_offline_example`. The example never reaches the app's feed, contacts a provider or writes a snapshot. The simulated model is identified as `synthetic-fixture`. This example demonstrates the data flow and acceptance rules.
 
-To understand the result, change the fixture's identity rating below 0.90 or remove the pre-report sample. Re-run the command to see rejected evidence or an unconfirmed market reaction.
+Pick a row in the [playground](https://news-beat.vercel.app/playground) to get its local command. For example, compare two stories with the same closing price.
+
+```sh
+npm run demo -- --scenario quiet
+npm run demo -- --scenario reversal
+```
+
+| Scenario   | Finding     | What to check                                      |
+| ---------- | ----------- | -------------------------------------------------- |
+| `quiet`    | Early watch | The largest move was 0.10%.                        |
+| `reversal` | News watch  | The stock rose 1% before settling at +0.10%.       |
+| `move`     | Market move | The stock closed 1.20% below its starting price.   |
+| `missing`  | News watch  | With no baseline the reaction is unknown.          |
+| `repeat`   | News watch  | The novelty score was 0.40, below the 0.65 cutoff. |
+
+Run `npm run --silent demo -- --scenario missing --json` to see the missing reaction as `null`. To test a rejected company match, lower the fixture’s identity score below 0.90 and run the demo again.
 
 ## Add a matching example
 

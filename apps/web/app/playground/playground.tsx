@@ -142,6 +142,10 @@ export function SignalLab({ examples }: { examples: Scenario[] }) {
       <div className="lab-reason" role="status" aria-label="Signal explanation">
         <strong>{labels[selected.kind]}</strong>
         <p>{selected.explanation}</p>
+        <p className="lab-replay">
+          Replay after <a href="https://github.com/thepeternemec/newsbeat#quickstart">setup</a>
+        </p>
+        <code>npm run demo -- --scenario {selected.id}</code>
       </div>
       <p>
         <a href="https://github.com/thepeternemec/newsbeat/blob/main/examples/news-to-signal.mjs">

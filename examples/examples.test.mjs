@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { FeedSchema } from "@rarebird/contracts";
 import { createDemo, createSignalExamples } from "./news-to-signal.mjs";
 import { readFeed, describeFeed } from "./read-feed.mjs";
@@ -24,6 +26,21 @@ test("the public core produces a complete signal offline without providers, stor
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("contributors can replay the playground scenarios from the CLI, even without a baseline", () => {
+  const file = fileURLToPath(new URL("./news-to-signal.mjs", import.meta.url));
+  const run = (...args) => execFileSync(process.execPath, [file, ...args], { encoding: "utf8" });
+  const missing = run("--scenario", "missing");
+  assert.match(missing, /Pickup 60s/);
+  assert.match(missing, /Measured reaction unavailable/);
+  assert.doesNotMatch(missing, /null|NaN|Window:/);
+  const reversal = JSON.parse(run("--scenario", "reversal", "--json"));
+  const peak = FeedSchema.parse(reversal.feed).signals[0].market.peak_abs_percent;
+  assert.ok(Math.abs(peak - 1) < 1e-8);
+  for (const { id, kind } of createSignalExamples())
+    assert.equal(createDemo(id).feed.signals[0].kind, kind);
+  assert.throws(() => createDemo("unknown"), /Choose a scenario/);
 });
 
 test("the playground isolates the effects of price history and novelty on the same story", (t) => {

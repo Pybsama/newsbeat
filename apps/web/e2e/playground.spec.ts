@@ -37,15 +37,16 @@ test("the public playground matches locally and explains simulated news signals"
   await expect(matches).toContainText("F · Ford");
   const signal = page.getByRole("status", { name: "Signal explanation" });
   await expect(signal).toContainText("Early watch");
-  for (const [label, expected] of [
-    ["Spike and reversal", "earlier 1% move"],
-    ["Price drop", "Market move"],
-    ["Missing baseline", "can’t measure"],
-    ["Repeat news", "novelty"],
-    ["Quiet price", "Early watch"],
+  for (const [label, expected, scenario] of [
+    ["Spike and reversal", "earlier 1% move", "reversal"],
+    ["Price drop", "Market move", "move"],
+    ["Missing baseline", "can’t measure", "missing"],
+    ["Repeat news", "novelty", "repeat"],
+    ["Quiet price", "Early watch", "quiet"],
   ]) {
     await page.getByRole("button", { name: new RegExp(label) }).click();
     await expect(signal).toContainText(expected);
+    await expect(signal.locator("code")).toHaveText("npm run demo -- --scenario " + scenario);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
