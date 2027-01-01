@@ -5,14 +5,23 @@ import { collectMinuteNews, collectNews, newsPlan } from "./providers.js";
 import { priceTargets } from "./early-prices.js";
 import { emptyMemory } from "./memory.js";
 import { EDGAR_SOURCE, EDGAR_URL } from "./providers/edgar.js";
-import { deduplicate, developing, makeReport, mappingId, screenPriorReports } from "./matching.js";
+import {
+  companySearchTerm,
+  deduplicate,
+  developing,
+  makeReport,
+  mappingId,
+  screenPriorReports,
+} from "./matching.js";
 
 const now = Date.parse("2026-12-29T22:00:00Z");
-test("the minute wire spends one public request per slot and keeps the full rotation", async () => {
+test("one request a minute covers urgent terms every two minutes and preserves issuer coverage", async () => {
   const names = new Set<string>();
   const publishers = new Set<string>();
-  const events = new Set<string>();
+  const frequent = new Set([1, 2].flatMap((round) => newsPlan(round).searches[1]!.keywords));
+  const recent = new Set<string>();
   const calls: string[] = [];
+  let lastFiling = -1;
   for (let i = 0; i < 270; i++) {
     const minute = now + i * 60_000;
     const result = await collectMinuteNews(minute, async (input) => {
@@ -26,23 +35,26 @@ test("the minute wire spends one public request per slot and keeps the full rota
     assert.equal(result.sources_ok, 1);
     assert.deepEqual(result.quotes, []);
     const url = new URL(calls[i]!);
-    const slot = i % 10,
-      cycle = Math.floor(minute / 600_000);
-    const { searches, publisher } = newsPlan(cycle);
-    if ([1, 4, 7].includes(slot)) {
+    const slot = i % 30;
+    if (slot % 4 === 1) {
       assert.equal(url.href, EDGAR_URL);
+      assert.ok(i - lastFiling <= 4);
+      lastFiling = i;
       continue;
     }
-    if (slot === 9 && publisher) {
-      assert.equal(url.href, publisher.url);
+    if (slot === 27) {
+      assert.match(url.hostname, /^(www\.cnbc\.com|feeds\.content\.dowjones\.io)$/);
       publishers.add(url.href);
       continue;
     }
     assert.equal(url.hostname, "news.google.com");
     const query = url.searchParams.get("q")!;
-    if ([0, 3, 5, 8].includes(slot)) {
-      assert.match(query, /^when:1h .*"raises guidance"/);
+    const terms = [...query.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+    assert.ok(terms.length <= 28);
+    if (slot % 2 === 0) {
+      assert.match(query, /^when:1h /);
       for (const phrase of [
+        "raises guidance",
         "recall",
         "recalls",
         "data breach",
@@ -51,22 +63,108 @@ test("the minute wire spends one public request per slot and keeps the full rota
         "merger agreement",
         "wins approval",
         "FCC approval",
+        "regulators expand",
       ])
-        assert.ok(query.includes('"' + phrase + '"'), phrase);
-      events.add(query);
-      continue;
+        assert.ok(terms.includes(phrase), phrase);
+      for (const term of terms.filter((name) => frequent.has(name))) {
+        recent.add(term);
+        names.add(term);
+      }
+      if (i % 16 === 14) {
+        assert.deepEqual(recent, frequent);
+        recent.clear();
+      }
+    } else {
+      assert.match(query, /^when:5h /);
+      assert.equal(terms.length, 28);
+      for (const term of terms) names.add(term);
     }
-    const expected = slot === 9 ? searches[1]! : searches.at(slot === 2 ? -2 : -1)!;
-    assert.ok(query.startsWith("when:" + expected.hours + "h "));
-    assert.deepEqual(
-      [...query.matchAll(/"([^"]+)"/g)].map((m) => m[1]),
-      expected.keywords,
-    );
-    for (const name of expected.keywords) names.add(name);
   }
-  assert.equal(events.size, 3);
   assert.equal(publishers.size, 2);
-  assert.equal(names.size, new Set(STOCKS.map((s) => s.label)).size);
+  assert.deepEqual(names, new Set(STOCKS.map((s) => companySearchTerm(s.label))));
+});
+
+test("a developing issuer outside the frequent list gets two-minute follow-ups, then expires", async () => {
+  const checked = now + 10_000;
+  const prior = makeReport(
+    "Cisco recalls routers after a safety review",
+    "https://example.test/first",
+    "Wire",
+    new Date(checked - 60_000).toISOString(),
+    checked,
+  )!;
+  const at = checked + 120_000;
+  const published = checked + 1000;
+  const queries: string[] = [];
+  const request: typeof fetch = async (input) => {
+    const query = new URL(String(input)).searchParams.get("q")!;
+    queries.push(query);
+    const news = query.includes('"Cisco"')
+      ? `<item><title>Cisco suspends production at its second plant</title><link>https://example.test/update</link><source>Wire</source><pubDate>${new Date(published).toUTCString()}</pubDate></item>`
+      : "";
+    return new Response("<rss><channel>" + news + "</channel></rss>");
+  };
+  const batch = await collectMinuteNews(at, request, [prior]);
+  assert.equal(batch.reports.length, 1);
+  const story = batch.reports[0]!;
+  assert.equal(Date.parse(story.first_seen_at) - Date.parse(story.published_at), 119_000);
+  const repeat = await collectMinuteNews(at + 120_000, request, [story, prior]);
+  assert.equal(repeat.reports.length, 1);
+  assert.equal(deduplicate(batch.reports, repeat.reports)[0]!.first_seen_at, story.first_seen_at);
+  assert.equal(queries[1]!.split('"Cisco"').length, 2);
+  await collectMinuteNews(checked + 3600_000, request, [prior]);
+  await collectMinuteNews(at, request, [
+    { ...prior, title: "Why Cisco shares jumped after a recall" },
+  ]);
+  assert.doesNotMatch(queries[2]!, /"Cisco"/);
+  assert.doesNotMatch(queries[3]!, /"Cisco"/);
+});
+
+test("spare search slots follow multiple publishers without promoting recaps to price checks", async () => {
+  const title = "Cisco presents its new networking software at industry conference";
+  const first = makeReport(
+    title,
+    "https://example.test/one",
+    "Wire",
+    new Date(now - 60_000).toISOString(),
+    now,
+  )!;
+  const second = makeReport(
+    "Cisco shares a timeline for its next software release",
+    "https://example.test/two",
+    "Journal",
+    new Date(now - 120_000).toISOString(),
+    now,
+  )!;
+  const queryFor = async (rows: (typeof first)[]) => {
+    let query = "";
+    await collectMinuteNews(
+      now,
+      async (input) => {
+        query = new URL(String(input)).searchParams.get("q")!;
+        return new Response("<rss><channel></channel></rss>");
+      },
+      rows,
+    );
+    return query;
+  };
+  assert.doesNotMatch(await queryFor([first, { ...second, source: first.source }]), /"Cisco"/);
+  assert.match(await queryFor([first, second]), /"Cisco"/);
+  assert.deepEqual(priceTargets({ ...emptyMemory(), reports: [first, second] }, now).symbols, []);
+  const leads = ["IBM", "AMD", "Qualcomm"].map((name, i) =>
+    makeReport(
+      name + " raises guidance for the current year",
+      "https://example.test/" + i,
+      "Wire",
+      new Date(now - 150_000 - i * 1000).toISOString(),
+      now,
+    )!,
+  );
+  const full = await queryFor([first, second, ...leads]);
+  assert.doesNotMatch(full, /"Cisco"/);
+  for (const name of ["IBM", "Advanced Micro Devices", "Qualcomm"])
+    assert.ok(full.includes('"' + name + '"'), name);
+  assert.ok([...full.matchAll(/"([^"]+)"/g)].length <= 28);
 });
 
 test("a newly indexed recall enters the price queue on the next event search", async () => {

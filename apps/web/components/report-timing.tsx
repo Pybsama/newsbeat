@@ -24,13 +24,19 @@ export function PickupSummary({ reports, at }: { reports: Report[]; at: number }
     .sort((a, b) => a - b);
   const n = values.length;
   if (!n) return null;
+  const fast = values.filter((ms) => ms < 120_000).length;
   const median = (values[Math.floor((n - 1) / 2)]! + values[Math.floor(n / 2)]!) / 2;
   return (
     <span
       className="pickup-summary"
       title="Publication to first seen for displayed stories published in the hour ending at the edition time"
     >
-      Median pickup <b>{elapsed(median)}</b> · {n} {n === 1 ? "story" : "stories"} / 1h
+      <span>
+        Median pickup <b>{elapsed(median)}</b>
+      </span>
+      <span>
+        {fast}/{n} under 2m · 1h
+      </span>
     </span>
   );
 }

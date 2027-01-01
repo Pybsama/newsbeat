@@ -410,12 +410,14 @@ test("early watches isolate measured leads and show pickup and AI review times w
   });
   await page.goto("/");
   await expect(page.locator(".pickup-summary")).toContainText("1m 30s");
+  await expect(page.locator(".pickup-summary")).toContainText("1/2 under 2m");
   await expect(page.getByRole("article")).toHaveCount(2);
   const button = page.getByRole("button", { name: "Show only early watches" });
   await button.click();
   await expect(button).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("article")).toHaveCount(1);
   await expect(page.locator(".pickup-summary")).toContainText("1m 0s");
+  await expect(page.locator(".pickup-summary")).toContainText("1/1 under 2m");
   await page.locator(".board-signal").click();
   const timeline = page.locator(".story-detail:visible .report-timing");
   await expect(timeline).toContainText("First seen 28 Dec 11:51:00 UTC");

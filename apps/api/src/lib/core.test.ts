@@ -15,7 +15,7 @@ import { buildFeed } from "./signals.js";
 import { blobConfigured, MemoryRepository, type ObjectStore } from "./blob-memory.js";
 import { sessionMinute, priceTargets, earlyCandidate } from "./early-prices.js";
 import { refreshMemory, refreshNewsOnly, refreshScheduledMinute, runRefresh } from "./refresh.js";
-import { collectProviders, parseStockSnapshot } from "./providers.js";
+import { collectMinuteNews, collectProviders, parseStockSnapshot } from "./providers.js";
 import { scoringInput } from "./scoring.js";
 import type { TypeSafeUsageLedger } from "./typesafe-usage.js";
 const NOW = Date.parse("2026-12-28T12:00:00.000Z");
@@ -449,6 +449,37 @@ test("collection is disabled by default regardless of legacy pipeline flags", as
   } finally {
     if (saved !== undefined) process.env.NEWSBEAT_COLLECTION_ENABLED = saved;
   }
+});
+
+test("scheduled searches reuse recent developments without promoting rejected matches", async () => {
+  let now = NOW;
+  const repo = new MemoryRepository(new TestStore(), () => now);
+  const queries: string[] = [];
+  const fetcher: typeof fetch = async (input) => {
+    const query = new URL(String(input)).searchParams.get("q")!;
+    queries.push(query);
+    const item =
+      queries.length === 1
+        ? `<item><title>Cisco recalls routers after a safety review</title><link>https://example.test/a</link><source>Wire</source><pubDate>${new Date(NOW - 5000).toUTCString()}</pubDate></item>`
+        : "";
+    return new Response("<rss><channel>" + item + "</channel></rss>");
+  };
+  await refreshNewsOnly(repo, fetcher);
+  now += 2 * NEWS_INTERVAL_MS;
+  await refreshNewsOnly(repo, fetcher);
+  assert.doesNotMatch(queries[0]!, /"Cisco"/);
+  assert.match(queries[1]!, /"Cisco"/);
+  const story = (await repo.workingRead()).reports[0]!;
+  const cisco = story.candidates[0]!;
+  const ibm = STOCKS.find((s) => s.ticker === "IBM")!.beat_id;
+  const split = {
+    ...story,
+    candidates: [cisco, ibm],
+    scores: { [ibm]: { ...judgment, identity: 0.1 } },
+  };
+  await collectMinuteNews(now, fetcher, [split]);
+  assert.match(queries[2]!, /"Cisco"/);
+  assert.doesNotMatch(queries[2]!, /"IBM"/);
 });
 
 test("scheduled checks rotate one public source per UTC minute and recover after an outage", async () => {

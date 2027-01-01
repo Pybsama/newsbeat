@@ -104,7 +104,9 @@ async function publishCollection(
   const previous = pruneMemory(await repo.workingRead(), now);
   const collection = await (
     dependencies.collect ??
-    (minuteNews ? (_: Memory, at: number) => collectMinuteNews(at) : collectProviders)
+    (minuteNews
+      ? (memory: Memory, at: number) => collectMinuteNews(at, fetch, memory.reports)
+      : collectProviders)
   )(previous, now);
   if (minuteNews && !collection.sources_ok) {
     // Keep measuring recent evidence during a single missed source. The price
@@ -206,7 +208,7 @@ const cap = (name: string, fallback: number, ceiling: number) => {
 // Authorized news-only refreshes and the scheduler share the minute reservation.
 export function refreshNewsOnly(repo: MemoryRepository, fetcher: typeof fetch = fetch) {
   return refreshScheduledMinute(repo, undefined, {
-    collect: (_, now) => collectMinuteNews(now, fetcher),
+    collect: (memory, now) => collectMinuteNews(now, fetcher, memory.reports),
   });
 }
 

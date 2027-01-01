@@ -1,14 +1,8 @@
-import {
-  STOCKS,
-  type Quote,
-  type Report,
-  useful,
-  MINUTE_QUOTE_FRESH_MS,
-} from "@rarebird/contracts";
+import { STOCKS, type Quote, type Report, MINUTE_QUOTE_FRESH_MS } from "@rarebird/contracts";
 import { eligibleForScoring } from "./matching.js";
 import { iso, type Memory } from "./memory.js";
 import { MAX_PRICE_SYMBOLS, MAX_LOOKBACK_MINUTES, type MinuteBar } from "./minute-bars.js";
-import { developingNews } from "./stories.js";
+import { developingNews, eligibleMatch } from "./stories.js";
 import type { Mapping } from "./scoring.js";
 
 const MINUTE = 60_000;
@@ -91,7 +85,7 @@ export function priceTargets(memory: Memory, now: number, feed: Quote["feed"] = 
     return report.candidates.flatMap((stockId) => {
       const symbol = stocks.get(stockId);
       const review = report.scores[stockId];
-      if (!symbol || (review && (!useful(review) || review.novelty < 0.65))) return [];
+      if (!symbol || !eligibleMatch(report, stockId)) return [];
       const check = matchingCheck(memory, report, stockId, feed);
       // A reversal cannot undo a measured move. Stop spending requests on it.
       if (check && check.peak_abs_percent >= QUIET_LIMIT) return [];

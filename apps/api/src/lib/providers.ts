@@ -1,4 +1,6 @@
 import { NEWS_INTERVAL_MS, STOCKS, type Quote, type Report } from "@rarebird/contracts";
+import { developingNews, eligibleMatch } from "./stories.js";
+import { EARLY_WINDOW } from "./early-prices.js";
 import { boundedFetch } from "./bounded-fetch.js";
 import { iso, type Memory } from "./memory.js";
 import {
@@ -6,6 +8,7 @@ import {
   makeReport,
   deduplicate,
   developing,
+  eligibleForScoring,
   isCompanyNews,
 } from "./matching.js";
 import { searchGoogleNews } from "./providers/googlenews.js";
@@ -149,11 +152,11 @@ const eventTerms = [
     "files for bankruptcy",
     "suspends production",
     "settles lawsuit",
+    "awarded contract",
   ],
   [
     "announces acquisition",
     "in talks to acquire",
-    "awarded contract",
     "supply agreement",
     "announces partnership",
     "raises dividend",
@@ -176,7 +179,7 @@ function rotatingSource(round: number) {
   const phase = round % 3;
   const publisher = phase === 0 ? MARKET_FEEDS[Math.floor(round / 3) % MARKET_FEEDS.length]! : null;
   // Keep the 32 busiest names out of five-hour result sets, where they
-  // compete with smaller issuers. Both halves get a fresh check every 30 min.
+  // compete with smaller issuers. The operator batch alternates groups.
   const searches = publisher
     ? []
     : [{ keywords: companyTerms(rotate(frequent, phase - 1, 16)), hours: 1 }];
@@ -196,23 +199,67 @@ export function newsPlan(round: number) {
   };
 }
 
-// One public check per UTC minute. A failed provider cannot stall other
-// sources, and a delayed worker never tries to replay missed requests.
-function minutePlan(now: number) {
-  const minute = Math.floor(now / NEWS_INTERVAL_MS);
-  const cycle = Math.floor(minute / 10);
-  const slot = minute % 10;
-  if (slot === 9) return { ...rotatingSource(cycle), edgar: false };
-  if (slot === 1 || slot === 4 || slot === 7) return { searches: [], publisher: null, edgar: true };
-  const search =
-    slot === 2 || slot === 6
-      ? issuerSearch(2 * cycle + Number(slot === 6))
-      : eventSearch(4 * cycle + [0, 3, 5, 8].indexOf(slot));
-  return { searches: [search], publisher: null, edgar: false };
+const issuerLabels = new Map(STOCKS.map((s) => [s.beat_id, s.label]));
+// The snapshot is already grouped and newest first. Only use catalog terms,
+// never arbitrary text from a headline. No extra reads or model requests.
+function followUps(reports: readonly Report[], now: number) {
+  const leads = new Set<string>();
+  const firstSource = new Map<string, string>();
+  const active = new Set<string>();
+  for (const report of reports) {
+    const age = now - Date.parse(report.published_at);
+    if (
+      age < 0 ||
+      age >= EARLY_WINDOW ||
+      Date.parse(report.first_seen_at) > now ||
+      !eligibleForScoring(report, now)
+    )
+      continue;
+    const lead = developingNews(report, now);
+    const source = report.source.trim().toLowerCase();
+    for (const id of report.candidates) {
+      const name = issuerLabels.get(id);
+      if (!name || !eligibleMatch(report, id)) continue;
+      if (lead) leads.add(name);
+      if (leads.size === 3) return [...leads];
+      // Distinct grouped stories from different publishers can fill spare
+      // slots. This expands discovery only, never price or AI eligibility.
+      if (!firstSource.has(name)) firstSource.set(name, source);
+      else if (firstSource.get(name) !== source) active.add(name);
+    }
+  }
+  return [...new Set([...leads, ...active])].slice(0, 3);
 }
 
-export function collectMinuteNews(now: number, fetcher: typeof fetch = fetch): Promise<Collection> {
-  return collectPlan(minutePlan(now), now, fetcher);
+// A single public request per UTC minute. Absolute slots keep a late or missed
+// run from delaying other sources. Even minutes always check urgent catalysts.
+function minutePlan(now: number, reports: readonly Report[]) {
+  const minute = Math.floor(now / NEWS_INTERVAL_MS);
+  const cycle = Math.floor(minute / 30);
+  const slot = minute % 30;
+  if (slot % 2 === 0) {
+    const round = minute / 2;
+    const search = eventSearch(round);
+    const names = [...rotate(frequent, round, 4), ...followUps(reports, now)];
+    search.keywords = [
+      ...new Set([...search.keywords, "regulators expand", ...companyTerms(names)]),
+    ];
+    return { searches: [search], publisher: null, edgar: false };
+  }
+  if (slot % 4 === 1) return { searches: [], publisher: null, edgar: true };
+  if (slot === 27)
+    return { searches: [], publisher: MARKET_FEEDS[cycle % MARKET_FEEDS.length]!, edgar: false };
+  // Six 28-name searches per half hour, independent of the follow-up pool.
+  const group = 6 * cycle + Math.floor(slot / 4);
+  return { searches: [issuerSearch(group)], publisher: null, edgar: false };
+}
+
+export function collectMinuteNews(
+  now: number,
+  fetcher: typeof fetch = fetch,
+  reports: readonly Report[] = [],
+): Promise<Collection> {
+  return collectPlan(minutePlan(now, reports), now, fetcher);
 }
 
 // Public feeds only, even when stock provider credentials exist.

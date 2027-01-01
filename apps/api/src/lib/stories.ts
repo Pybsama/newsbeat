@@ -37,16 +37,16 @@ const actions = [
   /\b(?:breach|outage|cyberattack|hack\w*)\b.{0,60}\b(?:expos\w*|affect\w*|hit\w*|disrupt\w*|leak\w*|confirm\w*)\b/i,
 ];
 
+// Unreviewed matches stay eligible for discovery and price screening.
+export function eligibleMatch(report: Report, id: string) {
+  const judgment = report.scores[id];
+  return !judgment || (useful(judgment) && judgment.novelty >= 0.65);
+}
+
 export function developingNews(report: Report, now: number) {
   const age = now - Date.parse(report.published_at);
   if (age < 0 || age >= DEVELOPING_NEWS_MS) return false;
-  if (
-    report.candidates.every((id) => {
-      const judgment = report.scores[id];
-      return !!judgment && (!useful(judgment) || judgment.novelty < 0.65);
-    })
-  )
-    return false;
+  if (!report.candidates.some((id) => eligibleMatch(report, id))) return false;
   if (report.source === EDGAR_SOURCE) return true;
   return (
     !commentary.some((pattern) => pattern.test(report.title)) &&

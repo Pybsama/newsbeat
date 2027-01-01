@@ -4,6 +4,8 @@
 
 The terminal separates developing headlines from early watches and shows the time from publication to discovery. Open the last stock screen to see which stories had usable prices and which passed review. Scheduled price and AI checks now skip NYSE holidays and stop at scheduled early closes for 2027–2029.
 
+NewsBeat now checks priority events every two minutes and includes up to three companies with developing stories or coverage from multiple publishers in the same search. The 32 frequent issuers rotate every 16 minutes. The SEC feed gets eight checks per half hour, down from nine. The terminal shows how many recent stories arrived in under two minutes.
+
 Replay any of the [five playground scenarios](examples/README.md#walk-through-a-news-signal-offline) locally. The command-line demo now handles missing prices and displays the largest observed move.
 
 ## 2026-12-31 · News terminal and contributor quickstart

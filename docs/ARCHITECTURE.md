@@ -4,22 +4,24 @@ Three workspaces make one app. `packages/contracts` defines validated evidence a
 
 ## Collection
 
-The scheduled collector makes one bounded public request per UTC minute with no retries or catch-up batches. The last minute digit determines the source.
+The scheduled collector makes one bounded public request per UTC minute with no retries or catch-up batches. The same schedule runs in each half hour.
 
-| Minute ending | Source                                                                                                                                            |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0, 3, 5, 8    | Google News search for company developments in the past hour. Priority terms recur each time and additional terms rotate.                         |
-| 1, 4, 7       | SEC Form 8-K feed                                                                                                                                 |
-| 2, 6          | Google News search for 28 issuers over five hours                                                                                                 |
-| 9             | Alternates across three cycles between a publisher feed and each half of the 32 frequent issuers. CNBC and MarketWatch alternate publisher slots. |
+| Minutes from the half hour  | Source                                                                                                                 |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Even minutes                | Google News search for developments in the past hour, four rotating frequent issuers and up to three follow-up issuers |
+| 1, 5, 9, 13, 17, 21, 25, 29 | SEC Form 8-K feed                                                                                                      |
+| 3, 7, 11, 15, 19, 23        | Google News search for 28 issuers over five hours                                                                      |
+| 27                          | CNBC and MarketWatch alternate each half hour                                                                          |
 
-Every event search includes both “recall” and “recalls”, guidance changes, data breaches, FDA and FCC approvals, merger agreements and contract wins. These terms run every two or three minutes across all companies. That interval measures the time between searches. Publishers and Google may take longer to surface a story.
+Priority terms such as recalls, guidance changes, breaches, regulatory approvals, merger agreements and contract wins recur every two minutes. Other event phrases rotate. The same search includes up to three distinct company names from the newest qualifying developments in the previous edition. If space remains, we include companies mentioned in separate recent stories from at least two publishers. These extra names only affect discovery. Price and TypeSafe checks still require a qualifying development. Any tracked issuer can qualify. We use catalog names only, skip rejected matches and stop following a story after an hour from publication. Follow-ups do not consume additional requests or replace any scheduled issuer.
+
+A two-minute interval between priority searches does not guarantee discovery within two minutes. A publisher can release an article to the feed late, Google can take time to index it and a search can omit it. The terminal measures publication to first discovery for each displayed story published in the last hour. It reports both the median and the count strictly under 120 seconds. AI review and browser refresh time are separate.
 
 A successful request can return zero relevant headlines. A failure spends that minute and leaves the previous edition in place. The full operator command retains its five-request batch.
 
 The SEC Atom feed covers the latest 100 Form 8-K entries, including amendments. Match the filer identifier in each entry to its archive path, accession and the bundled issuer directory. Keep separate accessions even when their item summaries match. Filing times are release times, and item labels describe disclosure categories. To rebuild the directory offline after building the contracts, run `node scripts/sec-issuers.mjs /path/to/company_tickers_exchange.json` with the [SEC ticker file](https://www.sec.gov/files/company_tickers_exchange.json).
 
-`coverage.news_round` counts ten-minute windows with a successful collection. The schedule uses UTC time so a failed source cannot stall the rotation. `source_checks` and `sources_ok` refer to the latest published check. The publisher and SEC feeds can surface companies outside the selected names. With all sources available, 27 cycles cover all 1,522 distinct company labels for the 1,528 symbols in four hours and thirty minutes. Searches for the 32 most frequently covered companies recur every 30 minutes. The broader rotation looks back five hours. After two hours only specific developments involving the less frequently searched companies qualify. These retain their original publication times. Search result limits, delayed indexing and failed sources can still leave gaps.
+`coverage.news_round` counts ten-minute windows with a successful collection. The schedule uses UTC time so a failed source cannot stall the rotation. `source_checks` and `sources_ok` refer to the latest published check. The publisher and SEC feeds can surface companies outside the selected names. With all sources available, 27 cycles cover all 1,522 distinct company labels for the 1,528 symbols in four hours and thirty minutes. Searches for the 32 most frequently covered companies recur every 16 minutes. The broader rotation looks back five hours. After two hours only specific developments involving the less frequently searched companies qualify. These retain their original publication times. Search result limits, delayed indexing and failed sources can still leave gaps.
 
 The public response includes up to 100 stories. Concrete company developments and SEC filings lead for 90 minutes from publication. The remaining stories follow, newest first within each group. Questions, market recaps and law firm alerts do not get priority. The general feed preserves the first 21 ranked stories, then makes room for issuers that have yet to appear before filling any gaps. Ticker-specific reads keep the first 100 ranked matches. The terminal lets readers switch to publication order. Priority expires in the browser without polling.
 
