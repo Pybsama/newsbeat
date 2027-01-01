@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { STOCKS } from "@rarebird/contracts";
 import { collectMinuteNews, collectNews, newsPlan } from "./providers.js";
-import { priceTargets } from "./early-prices.js";
+import { priceTargets, sessionMinute } from "./early-prices.js";
 import { emptyMemory } from "./memory.js";
 import { EDGAR_SOURCE, EDGAR_URL } from "./providers/edgar.js";
 import {
@@ -18,13 +18,16 @@ const now = Date.parse("2026-12-29T22:00:00Z");
 const emptyResponse = (url: string) =>
   new Response(url === EDGAR_URL ? "<feed></feed>" : "<rss><channel></channel></rss>");
 
-test("the first half hour alternates filings and news without dropping broader companies", async () => {
+test("09:00 to 10:00 ET alternates filings and news without dropping broader companies", async () => {
   for (const open of ["2027-01-04T14:30Z", "2027-07-06T13:30Z"]) {
     const start = Date.parse(open);
     const names = new Set<string>();
     const normal = new Set<string>();
     const active = new Set<string>();
     let checks = 0;
+    let filings = 0,
+      issuers = 0;
+    const feeds: string[] = [];
     for (let i = -120; i < 180; i++) {
       let link = "";
       const result = await collectMinuteNews(start + i * 60_000, async (input) => {
@@ -35,8 +38,14 @@ test("the first half hour alternates filings and news without dropping broader c
       assert.equal(result.source_checks, 1);
       assert.equal(result.sources_ok, 1);
       if (i === 31) assert.match(link, /cnbc\.com|dowjones\.io/);
-      if (i >= 0 && i < 30) {
-        if (i % 2 === 1) assert.equal(link, EDGAR_URL);
+      if (i < 0) assert.equal(sessionMinute(start + i * 60_000), -1);
+      if (i < 120) {
+        if (link === EDGAR_URL) filings++;
+        else if (new URL(link).searchParams.get("q")?.startsWith("when:5h")) issuers++;
+        else if (!link.includes("news.google.com")) feeds.push(link);
+      }
+      if (i >= -30 && i < 30) {
+        if (i % 2 !== 0) assert.equal(link, EDGAR_URL);
         else assert.match(link, /^https:\/\/news\.google\.com/);
       }
       const query = new URL(link).searchParams.get("q");
@@ -51,10 +60,101 @@ test("the first half hour alternates filings and news without dropping broader c
       }
     }
     assert.equal(checks, 300);
+    assert.equal(filings, 64);
+    assert.equal(issuers, 48);
+    assert.equal(feeds.length, 8);
+    assert.equal(new Set(feeds).size, 2);
+    for (let i = 1; i < feeds.length; i++) assert.notEqual(feeds[i], feeds[i - 1]);
     for (const stock of STOCKS) assert.ok(names.has(companySearchTerm(stock.label)), stock.label);
     assert.equal(normal.size, new Set(STOCKS.map((s) => s.label)).size - 32);
     for (const term of [1, 2].flatMap((n) => newsPlan(n).searches[1]!.keywords))
       assert.ok(active.has(term), term);
+  }
+});
+
+test("spare search terms cover all 24 rotating catalysts within twelve minutes", async () => {
+  const seen = new Set<string>();
+  for (let i = 0; i < 12; i += 2) {
+    await collectMinuteNews(now + i * 60_000, async (input) => {
+      const query = new URL(String(input)).searchParams.get("q")!;
+      for (const match of query.matchAll(/"([^"]+)"/g)) seen.add(match[1]!);
+      return emptyResponse(String(input));
+    });
+  }
+  for (const term of [
+    ...[0, 1, 2].flatMap((n) => newsPlan(n).searches[0]!.keywords),
+    "lowers outlook",
+    "discloses material",
+    "cuts outlook",
+    "breach exposed",
+    "lawsuit alleges",
+    "raises outlook",
+    "reports results",
+    "primary endpoint",
+  ]) {
+    if (term !== "NASDAQ" && term !== "NYSE") assert.ok(seen.has(term), term);
+  }
+});
+
+test("SEC has a bounded 12-second window and a single attempt", async (t) => {
+  const deadlines: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    deadlines.push(ms);
+    return new AbortController().signal;
+  });
+  let calls = 0;
+  const result = await collectMinuteNews(now + 60_000, async (url, init) => {
+    calls++;
+    assert.equal(String(url), EDGAR_URL);
+    assert.ok(init?.signal);
+    throw new DOMException("timeout", "TimeoutError");
+  });
+  assert.deepEqual(deadlines, [45_000, 12_000]);
+  assert.equal(calls, 1);
+  assert.deepEqual(result.source_failure, { source: "sec", reason: "timeout" });
+});
+
+test("single-source failures retain safe diagnostics without retrying or hiding bugs", async () => {
+  for (const [minute, fetcher, expected] of [
+    [
+      0,
+      () => new Response("private", { status: 429 }),
+      { source: "google", reason: "http", http_status: 429 },
+    ],
+    [
+      27,
+      () => new Response("<html>challenge</html>"),
+      { source: "publisher", reason: "invalid_feed" },
+    ],
+    [
+      1,
+      () => new Response("x", { headers: { "content-length": "2000001" } }),
+      { source: "sec", reason: "oversized" },
+    ],
+    [
+      0,
+      () => {
+        throw new TypeError("fetch failed");
+      },
+      { source: "google", reason: "network" },
+    ],
+    [
+      1,
+      () => {
+        throw new Error("unexpected bug");
+      },
+      undefined,
+    ],
+  ] as const) {
+    let calls = 0;
+    const result = await collectMinuteNews(now + minute * 60_000, async () => {
+      calls++;
+      return fetcher();
+    });
+    assert.equal(calls, 1);
+    assert.equal(result.sources_ok, 0);
+    assert.deepEqual(result.source_failure, expected);
+    assert.doesNotMatch(JSON.stringify(result), /private|unexpected bug/);
   }
 });
 
@@ -90,6 +190,22 @@ test("a filing arriving just after the opening check reaches the price queue bef
       ? new Response("<feed>" + entry + "</feed>")
       : emptyResponse(String(input)),
   );
+  const preOpen = at - 30 * 60_000;
+  const preResult = await collectMinuteNews(preOpen, async (input) =>
+    String(input) === EDGAR_URL
+      ? new Response(
+          "<feed>" +
+            entry.replace(published, new Date(preOpen - 119_000).toISOString()) +
+            "</feed>",
+        )
+      : emptyResponse(String(input)),
+  );
+  assert.equal(
+    Date.parse(preResult.reports[0]!.first_seen_at) -
+      Date.parse(preResult.reports[0]!.published_at),
+    119_000,
+  );
+  assert.equal(sessionMinute(preOpen), -1);
   const report = result.reports[0]!;
   assert.equal(report?.published_at, published);
   assert.equal(Date.parse(report.first_seen_at) - Date.parse(report.published_at), 119000);

@@ -127,6 +127,14 @@ function storedEdition(text: string, lastSuccess: string | null, now: number) {
   return pruneMemory(memory, now);
 }
 
+async function workingSnapshot(repo: MemoryRepository, value: Control) {
+  if (!value.snapshot) return emptyMemory();
+  const row = await repo.store.read(value.snapshot);
+  if (row) return storedEdition(row.text, value.last_success_at, repo.clock());
+  if (Date.parse(value.last_success_at ?? "") <= repo.clock() - 12 * 3600_000) return emptyMemory();
+  throw new Error("snapshot_unavailable");
+}
+
 export class MemoryRepository {
   constructor(
     public store: ObjectStore = defaultStore(),
@@ -162,13 +170,7 @@ export class MemoryRepository {
     throw new Error("snapshot_unavailable");
   }
   async workingRead(): Promise<Memory> {
-    const { value } = await this.control();
-    if (!value.snapshot) return emptyMemory();
-    const row = await this.store.read(value.snapshot);
-    if (row) return storedEdition(row.text, value.last_success_at, this.clock());
-    if (Date.parse(value.last_success_at ?? "") <= this.clock() - 12 * 3600_000)
-      return emptyMemory();
-    throw new Error("snapshot_unavailable");
+    return workingSnapshot(this, (await this.control()).value);
   }
   async publishPointer(path: string, bucket: number, last_success_at: string) {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -226,7 +228,7 @@ export class MemoryRepository {
     };
     try {
       await this.store.write(CONTROL, JSON.stringify(next), current.etag, 2);
-      return new MemoryLease(this, next.lease!.owner, now, next.attempts);
+      return new MemoryLease(this, next.lease!.owner, now, next);
     } catch (error) {
       // Creation conflicts and lost acknowledgments are resolved by state, not by resending a write.
       const observed = await this.control().catch(() => null);
@@ -246,8 +248,26 @@ export class MemoryLease {
     private repo: MemoryRepository,
     private owner: string,
     readonly startedAt: number,
-    readonly attempts: Control["attempts"],
+    private previous: Control,
   ) {}
+  get attempts() {
+    return this.previous.attempts;
+  }
+  async workingEdition() {
+    // The acquired control already identifies the working snapshot. Spend the
+    // second read on the public pointer instead, which can lag a failed publish.
+    const [memory, row] = await Promise.all([
+      workingSnapshot(this.repo, this.previous),
+      this.previous.snapshot && this.repo.store.read(CURRENT),
+    ]);
+    const pointer = row ? PointerSchema.parse(JSON.parse(row.text)) : null;
+    const publicEdition =
+      pointer !== null &&
+      pointer.path === this.previous.snapshot &&
+      pointer.bucket === this.previous.published_bucket &&
+      pointer.last_success_at === this.previous.last_success_at;
+    return { memory, publicEdition };
+  }
   private async owned() {
     const current = await this.repo.control();
     if (current.value.lease?.owner !== this.owner || current.value.lease.until <= this.repo.clock())

@@ -1,6 +1,6 @@
 import { NEWS_INTERVAL_MS, STOCKS, type Quote, type Report } from "@rarebird/contracts";
 import { developingNews, eligibleMatch } from "./stories.js";
-import { EARLY_WINDOW, sessionMinute } from "./early-prices.js";
+import { EARLY_WINDOW, tradingDayMinute } from "./early-prices.js";
 import { boundedFetch } from "./bounded-fetch.js";
 import { iso, type Memory } from "./memory.js";
 import {
@@ -15,7 +15,14 @@ import { searchGoogleNews } from "./providers/googlenews.js";
 import { EDGAR_URL, parseFilings } from "./providers/edgar.js";
 import { assertFeedXml, parseFeed } from "./providers/rss.js";
 
+type SourceFailure = {
+  source: "sec" | "google" | "publisher";
+  reason: "timeout" | "network" | "http" | "invalid_feed" | "oversized";
+  http_status?: number;
+};
+
 export type Collection = {
+  source_failure?: SourceFailure;
   reports: Report[];
   quotes: Quote[];
   source_checks: number;
@@ -245,15 +252,12 @@ const catalysts = [
   "primary endpoint",
 ];
 
-// Reserve one half-hour per UTC day for the New York open. Count only the
-// other 47 blocks so skipped issuer groups resume in order without stored state.
-// On closed days, repeat a block rather than taking an opening pause.
-function issuerCycle(cycle: number, session: number) {
-  const day = Math.floor(cycle / 48);
-  const halfHour = cycle % 48;
-  // 10:00 New York falls at 14:00 or 15:00 UTC, depending on daylight saving.
-  const afterOpen = halfHour >= 30 || (halfHour >= 28 && session >= 30);
-  return cycle - day - Number(afterOpen);
+// 07:30–11:30 ET has 48 broad issuer searches. Each of the six half-hours
+// flanking 09:00–10:00 carries eight instead of six to free up the open.
+const extraIssuerSlots = [3, 7, 9, 13, 15, 19, 21, 25];
+const filingPlan = { searches: [], publisher: null, edgar: true };
+function publisherPlan(cycle: number) {
+  return { searches: [], publisher: MARKET_FEEDS[cycle % MARKET_FEEDS.length]!, edgar: false };
 }
 
 // A single public request per UTC minute. Absolute slots keep a late or missed
@@ -269,26 +273,30 @@ function minutePlan(now: number, reports: readonly Report[]) {
     const keywords = [...recurringEvents, "regulators expand", ...issuers];
     // Two terms always fit, up to five when follow-up slots are free.
     keywords.push(...rotate(catalysts, round, 2));
-    for (const term of catalysts) {
+    // Use spare slots for the opposite half of the 24-term rotation.
+    for (const term of [...rotate(catalysts, round + 6, 2), ...catalysts]) {
       if (keywords.length >= 28) break;
       if (!keywords.includes(term)) keywords.push(term);
     }
     return { searches: [{ keywords, hours: 1 }], publisher: null, edgar: false };
   }
-  const session = sessionMinute(now);
-  if (session >= 0 && session < 30) return { searches: [], publisher: null, edgar: true };
-  // Move the displaced publisher check to 10:01, after the opening burst.
-  if (session === 31)
-    return {
-      searches: [],
-      publisher: MARKET_FEEDS[(cycle - 1) % MARKET_FEEDS.length]!,
-      edgar: false,
-    };
-  if (slot % 4 === 1) return { searches: [], publisher: null, edgar: true };
-  if (slot === 27)
-    return { searches: [], publisher: MARKET_FEEDS[cycle % MARKET_FEEDS.length]!, edgar: false };
-  // Six 28-name searches per half hour, independent of the follow-up pool.
-  const group = 6 * issuerCycle(cycle, session) + Math.floor(slot / 4);
+  const block = Math.floor((tradingDayMinute(now) - 450) / 30);
+  if (block === 3 || block === 4) return filingPlan;
+  if (block >= 0 && block < 8) {
+    // Keep alternating publishers. Move 08:57 to 08:31, 09:27 to 08:57,
+    // and 09:57 to 10:01, leaving every odd opening minute for filings.
+    if (slot === 1 && block === 2) return publisherPlan(cycle);
+    if (slot === 1 && block === 5) return publisherPlan(cycle - 1);
+    if (slot === 27) return publisherPlan(block === 2 ? cycle + 1 : cycle);
+    const index = extraIssuerSlots.indexOf(slot);
+    if (index < 0) return filingPlan;
+    const previousBlocks = block < 3 ? block : block - 2;
+    const group = 6 * (cycle - block) + 8 * previousBlocks + index;
+    return { searches: [issuerSearch(group)], publisher: null, edgar: false };
+  }
+  if (slot % 4 === 1) return filingPlan;
+  if (slot === 27) return publisherPlan(cycle);
+  const group = 6 * cycle + Math.floor(slot / 4);
   return { searches: [issuerSearch(group)], publisher: null, edgar: false };
 }
 
@@ -314,7 +322,28 @@ async function collectPlan(
   now: number,
   fetcher: typeof fetch,
 ): Promise<Collection> {
-  const request = boundedFetch(fetcher, AbortSignal.timeout(45_000));
+  const bounded = boundedFetch(fetcher, AbortSignal.timeout(45_000));
+  const source = edgar ? "sec" : publisher ? "publisher" : "google";
+  // Capture only known transport failures before the Google adapter wraps
+  // errors. Never propagate response bodies, provider URLs or arbitrary errors.
+  let failure: SourceFailure | undefined;
+  const request: typeof fetch = async (input, init) => {
+    try {
+      const response = await bounded(input, init);
+      if (!response.ok) failure = { source, reason: "http", http_status: response.status };
+      return response;
+    } catch (error) {
+      if (error instanceof Error) {
+        if (error.name === "TimeoutError" || error.name === "AbortError")
+          failure = { source, reason: "timeout" };
+        else if (error.message === "provider_response_too_large")
+          failure = { source, reason: "oversized" };
+        else if (error instanceof TypeError && error.message === "fetch failed")
+          failure = { source, reason: "network" };
+      }
+      throw error;
+    }
+  };
   const tasks: Array<() => Promise<Report[]>> = searches.map(({ keywords, hours }) => async () => {
     const articles = await searchGoogleNews(
       keywords,
@@ -338,6 +367,7 @@ async function collectPlan(
   });
   async function readXml(url: string) {
     const response = await request(url, {
+      ...(url === EDGAR_URL ? { signal: AbortSignal.timeout(12_000) } : {}),
       headers: {
         Accept: "application/rss+xml, application/atom+xml, application/xml",
         "User-Agent": "Newsbeat/1.0 (hello@rarebird.network)",
@@ -378,7 +408,20 @@ async function collectPlan(
         ? "The scheduled news source was unavailable."
         : `${tasks.length - sources_ok} news sources were unavailable in this collection.`,
     );
-  return { reports, quotes: [], source_checks: tasks.length, sources_ok, notes };
+  const result: Collection = {
+    reports,
+    quotes: [],
+    source_checks: tasks.length,
+    sources_ok,
+    notes,
+  };
+  const only = results.length === 1 ? results[0] : undefined;
+  if (only?.status === "rejected") {
+    if (only.reason instanceof Error && only.reason.message === "invalid_feed")
+      result.source_failure = { source, reason: "invalid_feed" };
+    else if (failure) result.source_failure = failure;
+  }
+  return result;
 }
 export async function collectProviders(
   previous: Memory,

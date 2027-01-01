@@ -93,7 +93,9 @@ export function refreshMemory(
 
 async function publishCollection(
   repo: MemoryRepository,
-  mode: { type: "operator"; config: RefreshConfig } | { type: "minute"; signals?: RefreshConfig },
+  mode:
+    | { type: "operator"; config: RefreshConfig }
+    | { type: "minute"; signals?: RefreshConfig; scheduled?: boolean },
   dependencies: RefreshDependencies,
 ) {
   const minuteNews = mode.type === "minute";
@@ -101,7 +103,11 @@ async function publishCollection(
   const lease = await repo.acquire(mode.type);
   if (!lease) return { status: "already_checked" as const };
   const now = lease.startedAt;
-  const previous = pruneMemory(await repo.workingRead(), now);
+  const { memory: prior, publicEdition } =
+    minuteNews && mode.scheduled
+      ? await lease.workingEdition()
+      : { memory: await repo.workingRead(), publicEdition: false };
+  const previous = pruneMemory(prior, now);
   const collection = await (
     dependencies.collect ??
     (minuteNews
@@ -111,14 +117,30 @@ async function publishCollection(
   if (minuteNews && !collection.sources_ok) {
     // Keep measuring recent evidence during a single missed source. The price
     // timestamp may advance, but it must never make stale news look current.
-    const recent = previous.generated_at && now - Date.parse(previous.generated_at) < NEWS_FRESH_MS;
-    if (
-      recent &&
-      mode.signals &&
-      (await screenMinute(repo, lease, previous, mode.signals, dependencies))
-    )
-      await lease.publish(previous);
+    const last = Date.parse(previous.generated_at ?? "");
+    const recent = () => last <= now && repo.clock() - last < NEWS_FRESH_MS;
+    const priceCheck =
+      recent() && mode.signals
+        ? await screenMinute(repo, lease, previous, mode.signals, dependencies)
+        : undefined;
+    if (priceCheck) await lease.publish(previous);
     else await lease.release();
+    if (mode.scheduled && collection.source_checks === 1 && collection.source_failure) {
+      const { source, reason, http_status } = collection.source_failure;
+      const failure = { source, reason, ...(http_status && { http_status }) };
+      const degraded = publicEdition && previous.coverage.news_sources > 0 && recent();
+      console.warn("Scheduled news source failed", {
+        status: degraded ? "degraded" : "unavailable",
+        ...failure,
+      });
+      if (degraded)
+        return {
+          status: "degraded" as const,
+          last_success_at: previous.generated_at,
+          source_failure: failure,
+          ...(priceCheck && { price_check: priceCheck }),
+        };
+    }
     throw new Error("news_sources_unavailable");
   }
   const newRound =
@@ -220,6 +242,15 @@ export function refreshScheduledMinute(
   return publishCollection(repo, { type: "minute", signals }, dependencies);
 }
 
+// Only the scheduled route can acknowledge a missed source against a fresh public edition.
+export function refreshCronMinute(
+  repo: MemoryRepository,
+  signals?: RefreshConfig,
+  dependencies: RefreshDependencies = {},
+) {
+  return publishCollection(repo, { type: "minute", signals, scheduled: true }, dependencies);
+}
+
 export async function runRefresh(mode: "news" | "full" | "signals" = "full") {
   if (!collectionEnabled()) return { status: "disabled" as const };
   if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== "production")
@@ -230,8 +261,8 @@ export async function runRefresh(mode: "news" | "full" | "signals" = "full") {
   if (mode === "news") return refreshNewsOnly(repo);
   if (mode === "signals") {
     if (process.env.NEWSBEAT_EARLY_SIGNALS_ENABLED !== "true" || !stocksConfigured())
-      return refreshNewsOnly(repo);
-    return refreshScheduledMinute(repo, {
+      return refreshCronMinute(repo);
+    return refreshCronMinute(repo, {
       scoring: scoringEnabled() && typesafeConfigured(),
       questionCap: cap("NEWSBEAT_DAILY_QUESTION_CAP", 72, 72),
       callCap: cap("NEWSBEAT_DAILY_CALL_CAP", 6, 6),

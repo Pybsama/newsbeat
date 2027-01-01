@@ -14,7 +14,13 @@ import { matchStocks, makeReport, deduplicate } from "./matching.js";
 import { buildFeed } from "./signals.js";
 import { blobConfigured, MemoryRepository, type ObjectStore } from "./blob-memory.js";
 import { sessionMinute, priceTargets, earlyCandidate } from "./early-prices.js";
-import { refreshMemory, refreshNewsOnly, refreshScheduledMinute, runRefresh } from "./refresh.js";
+import {
+  refreshCronMinute,
+  refreshMemory,
+  refreshNewsOnly,
+  refreshScheduledMinute,
+  runRefresh,
+} from "./refresh.js";
 import { collectMinuteNews, collectProviders, parseStockSnapshot } from "./providers.js";
 import { scoringInput } from "./scoring.js";
 import type { TypeSafeUsageLedger } from "./typesafe-usage.js";
@@ -553,6 +559,68 @@ test("scheduled checks rotate one public source per UTC minute and recover after
     ),
   );
 });
+const missedSource = {
+  reports: [],
+  quotes: [],
+  notes: [],
+  source_checks: 1,
+  sources_ok: 0,
+  source_failure: { source: "sec", reason: "http", http_status: 503 } as const,
+};
+test("a missed cron source keeps the fresh public edition and consumes its minute", async (t) => {
+  let now = NOW,
+    checks = 0;
+  const repo = new MemoryRepository(new TestStore(), () => now);
+  await (await repo.acquire())!.publish(fixture());
+  const prior = await repo.read();
+  const reads = t.mock.method(repo.store, "read");
+  now += NEWS_INTERVAL_MS;
+  const run = () =>
+    refreshCronMinute(repo, undefined, {
+      collect: async () => {
+        checks++;
+        return missedSource;
+      },
+    });
+  assert.deepEqual(await run(), {
+    status: "degraded",
+    last_success_at: iso(NOW),
+    source_failure: missedSource.source_failure,
+  });
+  assert.equal(reads.mock.callCount(), 4); // acquire, manifest, snapshot, release
+  assert.equal((await run()).status, "already_checked");
+  assert.equal(checks, 1);
+  assert.deepEqual(await repo.read(), prior);
+  assert.equal((await repo.control()).value.lease, null);
+});
+
+test("cron requires a fresh public fallback and a recognized source failure", async () => {
+  for (const scenario of ["empty", "unpublished", "stale", "future", "unexpected", "expired"]) {
+    let now = NOW;
+    const store = new TestStore();
+    const repo = new MemoryRepository(store, () => now);
+    if (scenario !== "empty") {
+      const lease = await repo.acquire();
+      if (scenario === "future") now += NEWS_INTERVAL_MS + 1_000;
+      await lease!.publish({ ...fixture(), generated_at: iso(now) });
+    }
+    if (scenario === "unpublished") store.rows.delete("newsbeat/core/v1/current.json");
+    now = NOW + (scenario === "stale" ? NEWS_FRESH_MS - 1 : NEWS_INTERVAL_MS);
+    await assert.rejects(
+      refreshCronMinute(repo, undefined, {
+        collect: async () => {
+          if (scenario === "stale") now++;
+          if (scenario === "expired") now += 50_000;
+          if (scenario === "unexpected") return { ...missedSource, source_failure: undefined };
+          return missedSource;
+        },
+      }),
+      scenario === "expired" ? /lease_lost/ : /news_sources_unavailable/,
+      scenario,
+    );
+  }
+});
+
 test("the web refresh is disabled outside production on Vercel", async () => {
   const before = { ...process.env };
   try {
@@ -1375,6 +1443,22 @@ test("an outage breaks the incremental comparison until the whole baseline is av
   await run();
   assert.deepEqual(windows, [11, 4, 13]);
   assert.equal(buildFeed(await repo.read(), repo.clock()).signals[0]?.kind, "developing");
+});
+
+test("degraded cron can recheck prices without republishing the news timestamp", async () => {
+  const { repo, advance } = await publishedEdition();
+  const bars = async (_: string[], at: number) => new Map([["AAPL", minutes(at)]]);
+  const config = { ...limits, scoring: false };
+  await refreshSignals(repo, config, { bars });
+  const lastNews = iso(repo.clock());
+  advance(NEWS_INTERVAL_MS);
+  const run = await refreshCronMinute(repo, config, { collect: async () => missedSource, bars });
+  assert.equal(run.status, "degraded");
+  assert.equal(run.last_success_at, lastNews);
+  assert.equal(run.price_check?.received, 1);
+  const memory = await repo.read();
+  assert.equal(memory.generated_at, lastNews);
+  assert.equal(memory.coverage.price_check?.checked_at, iso(repo.clock()));
 });
 
 test("a failed news minute can recheck recent evidence without resetting news freshness", async () => {

@@ -42,16 +42,22 @@ const newYorkTime = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
 });
 
-export function sessionMinute(now: number) {
+// News collection starts its opening rotation before paid price checks begin.
+export function tradingDayMinute(now: number) {
   const day = new Date(now).getUTCDay();
   if (day === 0 || day === 6) return -1;
   const time = newYorkTime.format(now);
   const minute = Number(time.slice(0, 2)) * 60 + Number(time.slice(-2));
-  if (minute < 570 || minute >= 960) return -1;
+  if (minute < 450 || minute >= 960) return -1;
   // During these hours New York and UTC always have the same calendar date.
   const date = iso(now).slice(0, 10);
   if (holidays.has(date) || (earlyCloses.has(date) && minute >= 13 * 60)) return -1;
-  return minute - 570;
+  return minute;
+}
+
+export function sessionMinute(now: number) {
+  const minute = tradingDayMinute(now);
+  return minute < 570 ? -1 : minute - 570;
 }
 
 export function earlyCandidate(report: Report, now: number) {
