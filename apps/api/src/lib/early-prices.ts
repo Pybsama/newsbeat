@@ -18,6 +18,29 @@ type Screen = NonNullable<NonNullable<Memory["coverage"]["price_check"]>["screen
 const stocks = new Map(STOCKS.map((s) => [s.beat_id, s.ticker]));
 type Check = NonNullable<Memory["price_checks"]>[number];
 
+// Scheduled NYSE closures, 2027–2029. Other years use the weekday schedule.
+// https://www.nyse.com/trade/hours-calendars
+const holidays = new Set(
+  `
+  2027-01-01 2027-01-18 2027-02-15 2027-03-26 2027-05-31
+  2027-06-18 2027-07-05 2027-09-06 2027-11-25 2027-12-24
+  2028-01-17 2028-02-21 2028-04-14 2028-05-29 2028-06-19
+  2028-07-04 2028-09-04 2028-11-23 2028-12-25
+  2029-01-01 2029-01-15 2029-02-19 2029-03-30 2029-05-28
+  2029-06-19 2029-07-04 2029-09-03 2029-11-22 2029-12-25
+  `
+    .trim()
+    .split(/\s+/),
+);
+const earlyCloses = new Set([
+  "2027-11-26",
+  "2028-07-03",
+  "2028-11-24",
+  "2029-07-03",
+  "2029-11-23",
+  "2029-12-24",
+]);
+
 export function sessionMinute(now: number) {
   const day = new Date(now).getUTCDay();
   if (day === 0 || day === 6) return -1;
@@ -28,7 +51,11 @@ export function sessionMinute(now: number) {
     minute: "2-digit",
   }).format(now);
   const minute = Number(time.slice(0, 2)) * 60 + Number(time.slice(-2));
-  return minute < 570 || minute >= 960 ? -1 : minute - 570;
+  if (minute < 570 || minute >= 960) return -1;
+  // During these hours New York and UTC always have the same calendar date.
+  const date = iso(now).slice(0, 10);
+  if (holidays.has(date) || (earlyCloses.has(date) && minute >= 13 * 60)) return -1;
+  return minute - 570;
 }
 
 export function earlyCandidate(report: Report, now: number) {

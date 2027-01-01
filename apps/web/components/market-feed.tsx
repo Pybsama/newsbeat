@@ -17,6 +17,8 @@ import PaneShortcuts from "./pane-shortcuts";
 import WireStatus from "./wire-status";
 import HeadlineTape from "./headline-tape";
 import TerminalSignals, { TOPIC_WINDOW } from "./terminal-signals";
+import { LastScreen } from "./last-screen";
+import { PickupSummary, ReportTiming } from "./report-timing";
 import { newsTopic } from "@/lib/news-topic";
 import { usePublishedFeed } from "./use-published-feed";
 import { primarySignals, quoteIndex, reaction, StockObservation } from "./stock-observation";
@@ -70,11 +72,12 @@ function readSaved() {
   return [];
 }
 
-function rankCompanies(reports: Report[], at: number) {
+function rankCompanies(reports: Report[], at: number, watchIds?: Map<string, Set<string>>) {
   const ranks = new Map<Stock, { times: number[]; leads: number }>();
   for (const r of reports) {
     const time = Date.parse(r.published_at);
     for (const stock of companiesFor(r)) {
+      if (watchIds && !watchIds.get(r.id)?.has(stock.beat_id)) continue;
       const row = ranks.get(stock) ?? { times: [], leads: 0 };
       row.times.push(time);
       if (r.developing_news) row.leads++;
@@ -461,14 +464,7 @@ function Detail({
             {signal.context} <Icon name="right" size={14} />
           </a>
         )}
-        <div className="pub-times">
-          <span>
-            Published <b>{stamp(report.published_at)}</b>
-          </span>
-          <span>
-            First seen <b>{stamp(report.first_seen_at)}</b>
-          </span>
-        </div>
+        <ReportTiming report={report} reviewed={signal?.judgment.scored_at} />
         <div className="story-tools">
           <a className="read-source" target="_blank" rel="noreferrer" href={report.url}>
             Open source <Icon name="external" size={15} />
@@ -550,7 +546,9 @@ export default function MarketFeed() {
   const [source, setSource] = useState("");
   const [ticker, setTicker] = useState("");
   const [topic, setTopic] = useState("");
-  const [leadsOnly, setLeadsOnly] = useState(false);
+  const [newsFilter, setNewsFilter] = useState<"all" | "news" | "early">("all");
+  const leadsOnly = newsFilter === "news";
+  const earlyOnly = newsFilter === "early";
   const [savedView, setSavedView] = useState(false);
   const [saved, setSaved] = useState<string[]>([]);
   const [sessionOnly, setSessionOnly] = useState(false);
@@ -620,7 +618,7 @@ export default function MarketFeed() {
     setQuery("");
     setLatestOnly(false);
     setTopic("");
-    setLeadsOnly(false);
+    setNewsFilter("all");
     setTicker("");
     setSource("");
     setChoice("");
@@ -713,7 +711,7 @@ export default function MarketFeed() {
     }
     return byId;
   }, [scope, at]);
-  const findings = useMemo(
+  const { findings, watchIds } = useMemo(
     () => primarySignals(available, scope, source, ticker),
     [available, scope, source, ticker],
   );
@@ -730,12 +728,14 @@ export default function MarketFeed() {
   const matches = useMemo(
     () =>
       scope.filter((story) => {
-        if (leadsOnly && !story.developing_news && findings.get(story.id)?.kind !== "developing")
-          return false;
+        if (earlyOnly && !watchIds.has(story.id)) return false;
+        if (leadsOnly && !story.developing_news && !watchIds.has(story.id)) return false;
         const r = source ? forPublisher(story, source) : story;
         if (source && r.source !== source) return false;
-        const stocks = companiesFor(r);
         if (!term) return true;
+        const stocks = companiesFor(r).filter(
+          (s) => !earlyOnly || watchIds.get(story.id)?.has(s.beat_id),
+        );
         if (term.startsWith("$") || term.length === 1)
           return stocks.some((s) => s.ticker.toLowerCase() === term.replace(/^\$/, ""));
         return [
@@ -747,17 +747,28 @@ export default function MarketFeed() {
           ...stocks.flatMap((s) => [s.label, s.ticker]),
         ].some((v) => v.toLowerCase().includes(term));
       }),
-    [scope, leadsOnly, source, term, findings],
+    [scope, earlyOnly, leadsOnly, source, term, watchIds],
   );
   // Ticker options follow the topic, and topic options follow the ticker.
   const companies = useMemo(
-    () => rankCompanies(topic ? matches.filter((r) => topics.get(r.id) === topic) : matches, at),
-    [topic, matches, topics, at],
+    () =>
+      rankCompanies(
+        topic ? matches.filter((r) => topics.get(r.id) === topic) : matches,
+        at,
+        earlyOnly ? watchIds : undefined,
+      ),
+    [topic, matches, topics, at, earlyOnly, watchIds],
   );
   const byTicker = useMemo(
     () =>
-      ticker ? matches.filter((r) => companiesFor(r).some((s) => s.ticker === ticker)) : matches,
-    [ticker, matches],
+      ticker
+        ? matches.filter((r) =>
+            earlyOnly
+              ? findings.get(r.id)?.kind === "developing"
+              : companiesFor(r).some((s) => s.ticker === ticker),
+          )
+        : matches,
+    [ticker, matches, earlyOnly, findings],
   );
   const visible = useMemo(
     () => (topic ? byTicker.filter((r) => topics.get(r.id) === topic) : byTicker),
@@ -768,6 +779,7 @@ export default function MarketFeed() {
   const leads = visible
     .filter((r) => r.developing_news || early(r))
     .sort((a, b) => Number(early(b)) - Number(early(a)));
+  const watches = leads.filter(early).length;
   const hasLeads = leads.length > 0;
   const priority = order === "developing" && hasLeads;
   if (priority || source)
@@ -785,7 +797,8 @@ export default function MarketFeed() {
   );
   const active = filtered[index];
   const rendered = Math.max(limit, index + 1);
-  const filtering = !!(term || source || ticker || topic || leadsOnly || latestOnly);
+  const scoped = !!(term || source || ticker || topic || latestOnly);
+  const filtering = scoped || newsFilter !== "all";
   const coverage = feed?.coverage;
   const failedChecks = coverage && coverage.source_checks > coverage.sources_ok;
   const canBrowse = !!scope.length || (latestOnly && reports.length > 0);
@@ -1031,7 +1044,7 @@ export default function MarketFeed() {
           topic={topic}
           leadsOnly={leadsOnly}
           onLeads={() => {
-            setLeadsOnly(!leadsOnly);
+            setNewsFilter(leadsOnly ? "all" : "news");
             changeFilter();
           }}
           onTopic={(name) => {
@@ -1040,6 +1053,28 @@ export default function MarketFeed() {
           }}
           onSelect={selectStory}
         />
+      )}
+      {canBrowse && (
+        <div className="screen-strip">
+          <button
+            type="button"
+            className="watch-toggle"
+            data-active={watches > 0}
+            aria-pressed={earlyOnly}
+            aria-label="Show only early watches"
+            title="Show stories with TypeSafe AI evidence and a measured stock move below 0.35%"
+            onClick={() => {
+              setNewsFilter(earlyOnly ? "all" : "early");
+              changeFilter();
+            }}
+          >
+            Early watches <b>{watches}</b> <Icon name="filter" size={13} />
+          </button>
+          <PickupSummary reports={filtered} at={at} />
+          {!scoped && !savedView && coverage?.price_check && (
+            <LastScreen check={coverage.price_check} now={now} />
+          )}
+        </div>
       )}
       {failedChecks && (
         <p className="wire-notice">
@@ -1125,6 +1160,7 @@ export default function MarketFeed() {
                 {[
                   latestOnly && "Latest edition",
                   leadsOnly && "Developing only",
+                  earlyOnly && "Early watches only",
                   topic && topic + " (3h)",
                   ticker,
                   source,
@@ -1230,7 +1266,9 @@ export default function MarketFeed() {
                 ))}
                 {!filtered.length && (
                   <p role="status" className="wire-empty">
-                    No matching headlines.
+                    {earlyOnly
+                      ? "No early watches in this view. A watch needs fresh TypeSafe AI evidence and a measured move below 0.35%."
+                      : "No matching headlines."}
                   </p>
                 )}
                 {filtered.length > rendered && (

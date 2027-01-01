@@ -1,9 +1,42 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { earlyCandidate, priceTargets } from "./early-prices.js";
+import { earlyCandidate, priceTargets, sessionMinute } from "./early-prices.js";
 import { makeReport } from "./matching.js";
 import { emptyMemory } from "./memory.js";
 import { buildFeed } from "./signals.js";
+
+test("scheduled price and AI checks follow New York hours and skip NYSE holidays", () => {
+  for (const [stamp, expected] of [
+    ["2027-01-01T14:30Z", -1],
+    ["2027-01-04T14:29Z", -1],
+    ["2027-01-04T14:30Z", 0],
+    ["2027-01-04T20:59Z", 389],
+    ["2027-01-04T21:00Z", -1],
+    ["2027-03-15T13:30Z", 0],
+    ["2027-03-15T20:00Z", -1],
+    ["2027-06-18T15:00Z", -1],
+    ["2027-12-31T16:00Z", 90],
+    ["2028-04-14T15:00Z", -1],
+    ["2029-11-22T16:00Z", -1],
+    ["2030-01-02T14:30Z", 0],
+  ] as const)
+    assert.equal(sessionMinute(Date.parse(stamp)), expected, stamp);
+});
+
+test("short NYSE sessions end at 13:00 New York time in both summer and winter", () => {
+  for (const [date, close] of [
+    ["2027-11-26", "18:00"],
+    ["2028-07-03", "17:00"],
+    ["2028-11-24", "18:00"],
+    ["2029-07-03", "17:00"],
+    ["2029-11-23", "18:00"],
+    ["2029-12-24", "18:00"],
+  ] as const) {
+    const end = Date.parse(date + "T" + close + "Z");
+    assert.equal(sessionMinute(end - 1), 209, date);
+    assert.equal(sessionMinute(end), -1, date);
+  }
+});
 
 test("the early price window expires at publication plus one hour, not discovery plus one hour", () => {
   const report = makeReport(

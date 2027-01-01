@@ -73,8 +73,13 @@ export default function About() {
                 </dd>
               </div>
               <div>
-                <dt>Time</dt>
-                <dd>The time beside each headline is the publisher’s release time in UTC.</dd>
+                <dt>News pickup</dt>
+                <dd>
+                  Pickup is the time between the publisher’s timestamp and the first collection that
+                  found the story. The median covers visible stories published in the hour ending at
+                  the edition time. Each grouped story counts once. If timestamps disagree on the
+                  order, pickup is unknown and excluded. All times are UTC.
+                </dd>
               </div>
               <div>
                 <dt>Ticker</dt>
@@ -92,11 +97,14 @@ export default function About() {
             <p>These labels apply only to reports that pass all three evidence checks.</p>
             <dl>
               <div>
-                <dt>Early watch · Developing</dt>
+                <dt>Early watch</dt>
                 <dd>
                   News under an hour old with a novelty score of at least 0.65. The observed highs
                   and lows stayed within 0.35% of the last close before publication. A sharp move
-                  that reverses rules it out.
+                  that reverses rules it out. Select Early watches to see current matches. Open the
+                  last screen for batch counts and reasons other stories missed the cut. The
+                  TypeSafe AI timestamp records the review. Later price changes can happen for
+                  unrelated reasons.
                 </dd>
               </div>
               <div>

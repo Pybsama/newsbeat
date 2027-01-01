@@ -5,6 +5,7 @@ import {
   FRESH_MS,
   NEWS_FRESH_MS,
   NEWS_INTERVAL_MS,
+  MINUTE_QUOTE_FRESH_MS,
   DEVELOPING_NEWS_MS,
   quoteFreshMs,
   type Feed,
@@ -202,9 +203,11 @@ export function usePublishedFeed(
     if (!feed) return;
     const deadlines = [
       feed.expires_at,
-      feed.coverage.price_check
-        ? new Date(Date.parse(feed.coverage.price_check.checked_at) + 12 * 3600_000).toISOString()
-        : null,
+      ...(feed.coverage.price_check
+        ? [MINUTE_QUOTE_FRESH_MS, 12 * 3600_000].map((age) =>
+            new Date(Date.parse(feed.coverage.price_check!.checked_at) + age).toISOString(),
+          )
+        : []),
       feed.generated_at
         ? new Date(
             Date.parse(feed.generated_at) +

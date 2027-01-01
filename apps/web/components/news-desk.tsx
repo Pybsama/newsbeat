@@ -8,10 +8,12 @@ import { Icon } from "./icons";
 import { currentQuote, price, quoteIndex } from "./stock-observation";
 import { usePublishedFeed } from "./use-published-feed";
 import { wireState } from "./wire-status";
-import { STOCKS, type Feed, type Signal } from "@rarebird/contracts";
+import { LastScreen } from "./last-screen";
+import { PickupSummary, ReportTiming } from "./report-timing";
+import { STOCKS, type Signal } from "@rarebird/contracts";
 import { companies } from "@/lib/report-companies";
 
-const label = { developing: "Developing", market_move: "Measured move", news_watch: "News watch" };
+const label = { developing: "Early watch", market_move: "Measured move", news_watch: "News watch" };
 const time = (value: string) =>
   new Date(value).toLocaleString("en-GB", {
     day: "numeric",
@@ -23,71 +25,6 @@ const time = (value: string) =>
 const changeTone = (value: number | null) =>
   value === null || value === 0 ? undefined : value > 0 ? "gain" : "loss";
 const signed = (value: number) => `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
-type PriceCheck = NonNullable<Feed["coverage"]["price_check"]>;
-function LastScreen({ check, now }: { check: PriceCheck; now: number }) {
-  const { screen } = check;
-  const age = now - Date.parse(check.checked_at);
-  if (!screen || age < 0 || age >= 12 * 3600_000) return null;
-  const reasons = [
-    ["Outside this batch", screen.eligible - screen.selected],
-    ["No fresh quote", screen.missing_quote],
-    ["No pre-report price", screen.missing_baseline],
-    ["Waiting for a full minute", screen.waiting],
-    ["Gaps in price data", screen.gaps],
-    ["Moved at least 0.35%", screen.moved],
-    ["No AI review", screen.unreviewed],
-    ["Failed evidence checks", screen.rejected],
-    ["Low novelty", screen.low_novelty],
-  ] as const;
-  const notice = {
-    checked: "",
-    no_data: "No recent stock prices were available.",
-    unavailable: "The stock feed was unavailable.",
-    scoring_off: "AI scoring was off.",
-    scoring_failed: "The AI review could not finish.",
-    budget_limit: "The AI review limit was reached.",
-  }[check.status];
-  return (
-    <details className="last-screen">
-      <summary>
-        <span>Last screen</span>
-        <time dateTime={check.checked_at}>{time(check.checked_at)}</time>
-        <span>
-          <b>
-            {check.received}/{check.requested}
-          </b>{" "}
-          tickers priced
-        </span>
-        <span>
-          <b>{screen.qualified}</b> early {screen.qualified === 1 ? "match" : "matches"}
-        </span>
-      </summary>
-      <p>
-        {screen.eligible ? (
-          <>
-            Of {screen.eligible} story and ticker {screen.eligible === 1 ? "pair" : "pairs"},{" "}
-            {check.comparable} had comparable prices. In {check.quiet} of those, the stock moved
-            less than 0.35% from its pre-report price.
-          </>
-        ) : (
-          "No developing stories met the screening criteria."
-        )}{" "}
-        {notice}
-      </p>
-      <ul>
-        {reasons.map(
-          ([label, count]) =>
-            count > 0 && (
-              <li key={label}>
-                {label} <b>{count}</b>
-              </li>
-            ),
-        )}
-      </ul>
-    </details>
-  );
-}
-
 type StockResult = { beat_id: string; ticker: string; label: string };
 export default function NewsDesk() {
   const [publisher, setPublisher] = useState("");
@@ -134,7 +71,7 @@ export default function NewsDesk() {
   const source = selectedSource?.name ?? "";
   const visibleReports = selectedSource?.stories ?? reports;
   const edition = feed?.generated_at ? Date.parse(feed.generated_at) : now;
-  const current = available.find((s) => s.id === selected);
+  const current = signals.find((s) => s.id === selected);
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (
@@ -322,18 +259,28 @@ export default function NewsDesk() {
           )}
         </div>
       </div>
-      {!stock && !source && feed?.coverage.price_check && (
-        <LastScreen check={feed.coverage.price_check} now={now} />
-      )}
+      <div className="screen-strip">
+        <PickupSummary reports={visibleReports} at={edition} />
+        {!stock && !source && feed?.coverage.price_check && (
+          <LastScreen check={feed.coverage.price_check} now={now} />
+        )}
+      </div>
       {reportingOnly && <HeadlineTape reports={visibleReports} />}
       <div className="filter-tabs" hidden={reportingOnly} role="group" aria-label="Filter signals">
         {[
           ["all", "All signals"],
-          ["developing", "Developing"],
+          ["developing", "Early watches"],
           ["market_move", "Measured moves"],
           ["news_watch", "News watches"],
         ].map(([value, name]) => (
-          <button key={value} aria-pressed={filter === value} onClick={() => setFilter(value!)}>
+          <button
+            key={value}
+            aria-pressed={filter === value}
+            onClick={() => {
+              setSelected(null);
+              setFilter(value!);
+            }}
+          >
             {name}
           </button>
         ))}
@@ -397,7 +344,7 @@ export default function NewsDesk() {
               <p>
                 {!feed?.coverage.collection_enabled
                   ? "An editor publishes each edition manually. Refresh to check for a new one."
-                  : feed.coverage.scoring === "disabled"
+                  : !feed.coverage.scoring_enabled
                     ? "AI scoring is off. New headlines appear automatically."
                     : "A signal needs accepted company evidence. Missing scores or market observations are shown as gaps."}
               </p>
@@ -531,11 +478,10 @@ export default function NewsDesk() {
                       {report.source} <span aria-hidden="true">↗</span>
                     </span>
                     <strong>{report.title}</strong>
-                    <small>
-                      Published {time(report.published_at)}
-                      <br />
-                      First seen {time(report.first_seen_at)}
-                    </small>
+                    <ReportTiming
+                      report={report}
+                      reviewed={report.scores[current.beat_id]?.scored_at}
+                    />
                   </a>
                 ))}
               </div>
@@ -763,8 +709,10 @@ export default function NewsDesk() {
           <details className="coverage-details">
             <summary>Collection coverage & limits</summary>
             <p>
-              AI scoring · {feed.coverage.scoring}. Scored and unrated counts refer to company
-              matches.
+              {feed.coverage.scoring === "disabled" && feed.coverage.scoring_enabled
+                ? "No AI review in this batch."
+                : "AI scoring · " + feed.coverage.scoring + "."}{" "}
+              Scored and unrated counts refer to company matches.
             </p>
             {feed.coverage.reports > feed.reports.length && (
               <p>

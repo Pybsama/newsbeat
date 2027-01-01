@@ -717,6 +717,65 @@ test("scheduled collection and prices publish once per minute without repeating 
   assert.equal((await repo.control()).value.attempts.length, 1);
   assert.equal(requests, 11);
 });
+test("Monday open waits for a full bar, flags the quiet story, then retires it after a move", async () => {
+  const opening = Date.parse("2027-01-04T14:30:00Z");
+  let now = opening + 2 * NEWS_INTERVAL_MS;
+  const repo = new MemoryRepository(new TestStore(), () => now);
+  const report = makeReport(
+    "Apple raises guidance after iPhone demand update",
+    "https://example.test/monday",
+    "Test publisher",
+    iso(now - 30_000),
+    now,
+  )!;
+  let prices = 0;
+  async function step() {
+    await refreshSignals(repo, limits, {
+      collect: async () => ({
+        reports: now === opening + 2 * NEWS_INTERVAL_MS ? [report] : [],
+        quotes: [],
+        notes: [],
+        source_checks: 1,
+        sources_ok: 1,
+      }),
+      bars: async () => {
+        prices++;
+        const bars = minutes(now).filter((b) => b.end > opening);
+        if (now >= opening + 5 * NEWS_INTERVAL_MS) {
+          bars.at(-1)!.high = 100.7;
+          bars.at(-1)!.close = 100.6;
+        }
+        return new Map([["AAPL", bars]]);
+      },
+      evaluate: mockJudgment,
+    });
+    const feed = buildFeed(await repo.read(), now);
+    now += NEWS_INTERVAL_MS;
+    return feed;
+  }
+  const first = await step();
+  assert.equal(first.coverage.price_check?.screen?.waiting, 1);
+  assert.equal(first.signals.length, 0);
+  assert.equal((await repo.control()).value.attempts.length, 0);
+  const watch = (await step()).signals[0]!;
+  assert.equal(watch.kind, "developing");
+  assert.equal(watch.market.baseline_at, iso(opening + NEWS_INTERVAL_MS));
+  assert.equal(watch.market.peak_abs_percent, 0.12);
+  assert.equal(watch.evidence[0]?.first_seen_at, iso(opening + 2 * NEWS_INTERVAL_MS));
+  assert.equal(watch.judgment.scored_at, iso(opening + 3 * NEWS_INTERVAL_MS));
+  const quiet = (await step()).signals[0]!;
+  assert.equal(quiet.kind, "developing");
+  assert.ok(Date.parse(quiet.market.reaction_end!) > Date.parse(watch.judgment.scored_at));
+  const moved = (await step()).signals[0]!;
+  assert.equal(moved.id, watch.id);
+  assert.equal(moved.kind, "market_move");
+  assert.equal(moved.market.peak_abs_percent, 0.7);
+  assert.equal(moved.judgment.scored_at, watch.judgment.scored_at);
+  assert.notEqual((await step()).signals[0]?.kind, "developing");
+  assert.equal(prices, 4);
+  assert.equal((await repo.control()).value.attempts.length, 1);
+});
+
 test("no paid work on a spike and reversal, a boundary move, sparse bars, a late print, missing baseline or an outage", async () => {
   for (const scenario of [
     "reversal",

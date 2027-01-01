@@ -40,6 +40,9 @@ export function primarySignals(
 ) {
   const stories = new Map(reports.map((r) => [r.id, r]));
   const index = new Map<string, Signal>();
+  // Keep the full set of verified issuers so the ticker picker remains usable
+  // after choosing a watch, including when a story names several companies.
+  const watchIds = new Map<string, Set<string>>();
   for (const signal of signals) {
     const primary = signal.evidence[0];
     const report = primary && stories.get(primary.id);
@@ -50,16 +53,21 @@ export function primarySignals(
       report.published_at !== signal.published_at ||
       !report.candidates.includes(signal.beat_id) ||
       companies.get(signal.beat_id)?.ticker !== signal.ticker ||
-      (ticker && ticker !== signal.ticker) ||
       (source && source !== report.source)
     )
       continue;
+    if (signal.kind === "developing") {
+      const ids = watchIds.get(report.id) ?? new Set<string>();
+      ids.add(signal.beat_id);
+      watchIds.set(report.id, ids);
+    }
+    if (ticker && ticker !== signal.ticker) continue;
     const previous = index.get(report.id);
     if (!previous || (previous.kind !== "developing" && signal.kind === "developing")) {
       index.set(report.id, signal);
     }
   }
-  return index;
+  return { findings: index, watchIds };
 }
 
 export function StockObservation({ quote, now }: { quote: Quote; now: number }) {

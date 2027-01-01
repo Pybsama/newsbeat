@@ -125,7 +125,7 @@ export default function Developers() {
                     {clock(example.feed.generated_at!)} →{" "}
                     {
                       {
-                        developing: "Developing",
+                        developing: "Early watch",
                         market_move: "Measured move",
                         news_watch: "News watch",
                       }[signal.kind]

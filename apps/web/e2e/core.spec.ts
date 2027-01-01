@@ -392,6 +392,90 @@ test("each homepage story expires at its own publication deadline without pollin
   await expect(page.getByRole("article")).toHaveCount(0);
   expect(requests).toEqual(["GET /api/feed"]);
 });
+test("early watches isolate measured leads and show pickup and AI review times without extra reads", async ({
+  page,
+}) => {
+  const other = makeReport(
+    "Ford recalls trucks after a safety review",
+    "https://example.test/ford",
+    "TEST ONLY Motor Report",
+    iso(NOW - 300000),
+    NOW - 180000,
+  )!;
+  const snapshot = feed(other);
+  let reads = 0;
+  await page.route("**/api/**", (route) => {
+    reads++;
+    return route.fulfill({ json: snapshot });
+  });
+  await page.goto("/");
+  await expect(page.locator(".pickup-summary")).toContainText("1m 30s");
+  await expect(page.getByRole("article")).toHaveCount(2);
+  const button = page.getByRole("button", { name: "Show only early watches" });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await expect(page.locator(".pickup-summary")).toContainText("1m 0s");
+  await page.locator(".board-signal").click();
+  const timeline = page.locator(".story-detail:visible .report-timing");
+  await expect(timeline).toContainText("First seen 28 Dec 11:51:00 UTC");
+  await expect(timeline).toContainText("Pickup 1m 0s");
+  await expect(timeline).toContainText("TypeSafe AI 28 Dec 12:00:00 UTC");
+  await fits(page);
+  if (page.viewportSize()!.width <= 720)
+    await page.getByRole("button", { name: "Close story" }).click();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByRole("article")).toHaveCount(2);
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  expect(reads).toBe(1);
+});
+test("switch between watched issuers without including unreviewed co-mentions", async ({
+  page,
+}) => {
+  const snapshot = feed();
+  const original = snapshot.signals[0]!;
+  const ford = STOCKS.find((s) => s.ticker === "F")!;
+  const microsoft = STOCKS.find((s) => s.ticker === "MSFT")!;
+  const other = makeReport(
+    "Ford recalls trucks after a safety review",
+    "https://example.test/ford",
+    "TEST ONLY Motor Report",
+    iso(NOW - 300000),
+    NOW - 180000,
+  )!;
+  other.scores[ford.beat_id] = original.judgment;
+  snapshot.reports[0]!.candidates.push(microsoft.beat_id);
+  snapshot.reports.push(other);
+  snapshot.signals.push({
+    ...original,
+    id: "second",
+    headline: other.title,
+    company: ford.label,
+    ticker: "F",
+    beat_id: ford.beat_id,
+    published_at: other.published_at,
+    evidence: [other],
+    market: {
+      ...original.market,
+      quote: { ...original.market.quote!, symbol: "F", beat_id: ford.beat_id },
+    },
+  });
+  let reads = 0;
+  await page.route("**/api/**", (route) => {
+    reads++;
+    return route.fulfill({ json: snapshot });
+  });
+  await page.goto("/");
+  await page.locator(".watch-toggle").click();
+  const picker = page.getByLabel("Filter by company");
+  await expect(picker.locator("option")).toHaveCount(3);
+  await picker.selectOption("AAPL");
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await expect(picker.locator("option")).toHaveCount(3);
+  await picker.selectOption("F");
+  await expect(page.getByRole("article")).toContainText("Ford recalls");
+  expect(reads).toBe(1);
+});
 test("pausing the live wire stops updates while prices and signals still age locally", async ({
   page,
 }) => {
@@ -409,6 +493,7 @@ test("pausing the live wire stops updates while prices and signals still age loc
   await page.getByRole("button", { name: "Pause automatic news updates" }).click();
   await expect(page.locator(".snapshot")).toContainText("Paused");
   await expect(page.locator(".story-finding b")).toContainText("AAPL · Early watch · TypeSafe AI");
+  await expect(page.locator(".watch-toggle")).toContainText("Early watches 1");
   await expect(page.locator(".measured-reaction")).toContainText("+0.10%");
   await expect(page.locator(".measured-reaction")).not.toContainText("+0.60%");
   await expect(page.locator(".board-signal")).toContainText("$200.20");
@@ -418,6 +503,7 @@ test("pausing the live wire stops updates while prices and signals still age loc
   await page.clock.fastForward(60_000 + 100);
   await expect(page.locator(".snapshot")).toContainText("Delayed");
   await expect(page.locator(".story-finding b")).toContainText("News watch");
+  await expect(page.locator(".watch-toggle")).toContainText("Early watches 0");
   await expect(page.locator(".measured-reaction")).toHaveCount(0);
   await expect(page.locator(".wire-early")).toHaveCount(0);
   await expect(page.locator(".board-signal")).not.toContainText("$200.20");
@@ -744,15 +830,21 @@ test("a failed request clears the previous finding in the feed console", async (
   await expect(panel).not.toContainText(snapshot.signals[0]!.headline);
   expect(reads).toBe(2);
 });
-test("a news-only snapshot leads with reporting while scoring is paused", async ({ page }) => {
+test("a news-only snapshot distinguishes scoring availability from a completed review", async ({
+  page,
+}) => {
   const snapshot = feed();
   snapshot.signals = [];
   snapshot.reports[0]!.scores = {};
   snapshot.coverage.scored_matches = 0;
   snapshot.coverage.scoring = "disabled";
+  snapshot.coverage.scoring_enabled = true;
   snapshot.coverage.collection_enabled = true;
   await page.route("**/api/feed**", (route) => route.fulfill({ json: snapshot }));
   await page.goto("/app");
+  await expect(page.locator(".desk-status")).toContainText("AI scoring enabled");
+  await page.locator(".coverage-details summary").click();
+  await expect(page.locator(".coverage-details")).toContainText("No AI review in this batch.");
   await expect(page.locator(".desk-status")).toContainText("Checks every minute");
   await expect(page.getByRole("heading", { name: "Collected reporting" })).toBeVisible();
   await expect(page.getByText("Unscored", { exact: true })).toBeVisible();
@@ -799,6 +891,17 @@ test("the last screen explains zero early matches without fetching and stays out
     reads++;
     return route.fulfill({ json: snapshot });
   });
+  await page.goto("/");
+  const previous = page.locator(".last-screen");
+  await expect(previous.locator("summary")).toContainText("Past screen");
+  await previous.locator("summary").click();
+  await expect(previous).toContainText("2 new TypeSafe AI reviews");
+  await expect(previous.getByText("No pre-report price 1")).toBeVisible();
+  await page.locator(".watch-toggle").click();
+  await expect(page.getByText(/No early watches in this view/)).toBeVisible();
+  await fits(page);
+  expect(reads).toBe(1);
+  reads = 0;
   await page.goto("/app");
   const check = page.locator(".last-screen");
   const summary = check.locator("summary");
@@ -899,7 +1002,7 @@ test("a finding shows original evidence and measured response without model call
     return route.fulfill({ json: feed() });
   });
   await page.goto("/app");
-  const card = page.getByRole("button", { name: /AAPL.*Apple.*Developing.*raises guidance/ });
+  const card = page.getByRole("button", { name: /AAPL.*Apple.*Early watch.*raises guidance/ });
   await expect(card).toBeVisible();
   await card.click();
   const panel = page.getByRole("complementary");
@@ -909,6 +1012,8 @@ test("a finding shows original evidence and measured response without model call
     "https://example.test/article",
   );
   await expect(panel).toContainText("Measured reaction +0.10%");
+  await expect(panel.locator(".report-timing")).toContainText("Pickup 1m 0s");
+  await expect(panel.locator(".report-timing")).toContainText("TypeSafe AI 28 Dec 12:00:00 UTC");
   await expect(panel).toContainText("Pre-report $200.00");
   await expect(panel).toContainText("Largest observed move 0.10%");
   await expect(panel.getByText("Company identity", { exact: true })).not.toBeVisible();
