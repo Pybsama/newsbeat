@@ -103,19 +103,57 @@ const distinctions = [
   /\b(?:recall\w*)\b/,
   /\b(?:acqui\w*|takeover|buyout)\b/,
 ];
+function expandThousands(token: string, amount: string, offset: number, text: string) {
+  // In "25 K-12 schools", K starts the next word. "25K K-12 schools" still means 25,000.
+  if (/\sk$/.test(token) && /^\p{Pd}\w/u.test(text.slice(offset + token.length))) return token;
+  // Keep the K in display resolutions, gold purity and retirement plans. A price is still an amount.
+  if (!/\p{Sc}/u.test(text[offset - 1] ?? "")) {
+    const phrase = text.slice(offset);
+    if (
+      /^(?:[248]|16)k(?:-[a-z]+)?[\s-]+(?:(?:[oq]?led|lcd|smart|flat-screen|resolution|security|ultra hd)[\s-]+)?(?:uhd|hdr|monitors?|projectors?|cameras?|displays?|screens?|tvs?|televisions?|video)\b/.test(
+        phrase,
+      ) ||
+      /^(?:9|10|14|18|22|24)k[\s-]+(?:white |rose |yellow )?gold\b/.test(phrase) ||
+      /^401k(?:$|[\s-]+(?:rules?|options?|employer|plans?|accounts?|benefits?|contributions?|match(?:es|ing)?|retirement|savings|withdrawals?|rollovers?|balances?|investments?|fees?)\b)/.test(
+        phrase,
+      )
+    )
+      return token;
+  }
+  // Shift the decimal before converting so 1.001K is exactly 1,001.
+  const count = Number(amount + "e3");
+  return Number.isSafeInteger(count) ? String(count) : amount + "k";
+}
+
 function fingerprint(row: Report) {
   const text = row.title
+    // GBp denotes pence, so check pounds before folding case.
+    .replace(/\b(?:GBP|gbp)(?=\b|\d)/g, "£")
     .toLowerCase()
     .normalize("NFKC")
-    .replace(/\((?:(?:nasdaq|nyse):\s*)?[a-z.]{1,6}\)/g, " ")
     .replace(/^(?:breaking(?: news)?|just in|flash|update\s*\d+)\s*[:|–—-]\s*/, "")
-    .replace(/(\d),(?=\d{3}\b)/g, "$1")
-    .replace(/\b(?:usd|us\$)\s*|\$\s*/g, "$")
+    .replace(/(\d)(?=(?:cad|aud)\b)/g, "$1 ")
+    .replace(/(\d),(?=\d{3}k?\b)/g, "$1")
+    .replace(/\b(?:usd(?=\b|\d)|us\$)/g, "$")
+    .replace(/\beur(?=\b|\d)/g, "€")
+    .replace(/\b(?:cad|ca\$)(?=\s*\.?\d)|(?<=\d(?:[kmb]| thousand)?\s*)cad\b/g, "c$")
+    .replace(/\b(?:aud|au\$)(?=\s*\.?\d)|(?<=\d(?:[kmb]| thousand)?\s*)aud\b/g, "a$")
+    .replace(/(\p{Sc})\s+(?=\.?\d)/gu, "$1")
+    .replace(/\bform (8|10)k\b/g, "form $1-k")
+    .replace(/\bannual 10k(?= (?:filing|report)\b)/g, "annual 10-k")
     .replace(/(\d)\s*(?:billion|bn|b)\b/g, "$1b")
     .replace(/(\d)\s*(?:million|mn|m)\b/g, "$1m")
+    .replace(/(?<!\w)((?:\d*\.)?\d+)\s*(?:thousand|k)\b/g, expandThousands)
+    // Move a trailing currency in "25K USD", but leave the next price in "2026 $25K" alone.
+    .replace(/(\d+(?:\.\d+)?[mbk]?)\s*(\b[a-z]{1,2}\$|\p{Sc})(?!\.?\d)/gu, "$2$1")
+    .replace(/\b401\(k\)/g, "401k")
+    .replace(/\((?:(?:nasdaq|nyse):\s*)?[a-z.]{1,6}\)/g, " ")
     .replace(/(\d)\s*(?:percent\b|%)/g, "$1%")
     .replace(/\b20\d\d (?=(?:stock )?(?:rally|gains|losses)\b)/g, "");
-  const numbers = (text.match(/[$£€]?\d+(?:\.\d+)?[mb%]?/g) ?? []).sort().join(",");
+  // A dollar sign can carry a local qualifier, as in C$ or HK$.
+  const numbers = (text.match(/(?:\b[a-z]{1,2}\$|\p{Sc})?\d+(?:\.\d+)?(?:[mb%]|k\b)?/gu) ?? [])
+    .sort()
+    .join(",");
   const legal = /\b(?:ruling|court win|reprieve|verdict|judgment)\b/.test(text);
   const subject = text.match(
     /\b(?:patent|antitrust|fraud|tax|privacy|opioid|copyright|trademark|employment)\b/,
